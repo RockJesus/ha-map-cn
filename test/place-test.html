@@ -133,6 +133,8 @@ try {
   await tick(600);
   const tcard = ta.shadowRoot.querySelector(".cmc-card");
   const fsBtn = () => tcard.querySelector("[data-fs]").getBoundingClientRect();
+  tcard.classList.remove("is-short", "is-tiny");
+  await tick(60);
   const hNormal = fsBtn().height;
   tcard.classList.add("is-short");
   await tick(60);
