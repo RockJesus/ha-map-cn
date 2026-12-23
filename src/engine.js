@@ -1215,6 +1215,17 @@ class CnTileEngine extends EventTarget {
       const p = pts.get(e.pointerId);
       const dragged = p ? Math.hypot(e.clientX - p.px, e.clientY - p.py) > 10 : false;
       const now = Date.now();
+      // 取点模式（卡片内新建地点）：单指轻点直接回传坐标，不做双击放大累积，
+      // 避免“先点一下放大一级、第二下才落点”的错位。
+      if (this._picking && !pinchMoved && !dragged && now >= (this._suppressClickUntil || 0)) {
+        const ll = this.latLngAt(e.clientX, e.clientY);
+        this.onPlacePick?.({ lat: ll.lat, lng: ll.lng, x: e.clientX, y: e.clientY });
+        pts.delete(e.pointerId);
+        this._suspendedPointers.delete(e.pointerId);
+        if (pts.size < 2) pinchD0 = 0;
+        this._lastTap = {};
+        return;
+      }
       const lastTap = this._lastTap || {};
       const dxT = e.clientX - (lastTap.x || 0);
       const dyT = e.clientY - (lastTap.y || 0);
@@ -1240,7 +1251,7 @@ class CnTileEngine extends EventTarget {
       // 以光标为锚：光标下的地物缩放前后不动（官方 ha-map / Leaflet 一致）
       this.setZoom(this.zoom + (e.deltaY < 0 ? 1 : -1), { anchor: anchorAt(e.clientX, e.clientY) });
     }, { passive: false });
-    el.addEventListener("dblclick", (e) => { if (!this._readonly) this.setZoom(this.zoom + 1, { anchor: anchorAt(e.clientX, e.clientY) }); });
+    el.addEventListener("dblclick", (e) => { if (!this._readonly && !this._picking) this.setZoom(this.zoom + 1, { anchor: anchorAt(e.clientX, e.clientY) }); });
 
     // 键盘快捷键（对齐官方 ha-map）：+/- 缩放、方向键平移、Esc 清除选中
     el.tabIndex = 0;

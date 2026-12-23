@@ -48,7 +48,7 @@ const GCJ = (() => {
 /* ---- 运行时设置持久化（浏览器本地，不改 /config/.storage 里的仪表盘 YAML） ---- */
 const LS_PREFIX = "ha-cn-map-card:";
 // 当前卡片版本（与 package.json、main.js console 串三处保持一致）
-const CARD_VERSION = "2.0.5";
+const CARD_VERSION = "2.0.6";
 // 默认策略翻向版本：该版本起 show_zones / show_zone_radius 默认改为 true。
 // 早于该版本写入的本地快照里，这两个键的 false 属旧默认遗留，升级后回退新默认，
 // 不再被旧 LS 覆盖；新版用户在抽屉里主动关掉的 false 才继续尊重。
@@ -129,6 +129,8 @@ const VIEWPORT_H = () => (typeof window !== "undefined" ? window.innerHeight || 
 const ICONS = {
   plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
   minus: "M19,13H5V11H19V13Z",
+  // 添加地点：定位针 + 右下角加号（新建 zone 用）
+  addPlace: "M9,11.5A2.5,2.5 0 0,0 11.5,9A2.5,2.5 0 0,0 9,6.5A2.5,2.5 0 0,0 6.5,9A2.5,2.5 0 0,0 9,11.5M9,2C12.86,2 16,5.14 16,9C16,14.25 9,22 9,22C9,22 2,14.25 2,9C2,5.14 5.14,2 9,2M19,14V17H16V19H19V22H21V19H24V17H21V14H19Z",
   // 显示全部：与官方地图卡一致的中心对焦图标（四角括号 + 中心点），不再与“放大 +”混淆
   focus: "M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M19,19H15V21H19A2,2 0 0,0 21,19V15H19M19,3H15V5H19V9H21V5A2,2 0 0,0 19,3M5,5H9V3H5A2,2 0 0,0 3,5V9H5M5,15H3V19A2,2 0 0,0 5,21H9V19H5V15Z",
   // 切换分组：与官方地图卡同款（聚合中 = 圈内圆点社区，已拆散 = 六边形点阵）

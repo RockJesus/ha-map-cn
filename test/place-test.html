@@ -1,0 +1,142 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>place-create test</title>
+<div id="host" style="width:820px;height:620px"></div>
+<pre id="out" style="font:12px/1.4 monospace"></pre>
+<script type="module">
+const out = document.getElementById("out");
+const lines = [];
+const ok = (cond, name, extra = "") => {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${extra ? " :: " + extra : ""}`);
+  return cond;
+};
+const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+
+const states = {
+  "zone.home": { entity_id: "zone.home", state: "0", attributes: { friendly_name: "我的家", latitude: 39.9042, longitude: 116.4074, radius: 100, icon: "mdi:home" } },
+  "person.a": { entity_id: "person.a", state: "home", attributes: { friendly_name: "小明", latitude: 39.95, longitude: 116.45 } },
+};
+const rec = [];
+const hass = {
+  states,
+  language: "zh-Hans",
+  config: { latitude: 39.9042, longitude: 116.4074, time_zone: "Asia/Shanghai", version: "2026.11.2", unit_system: { length: "km" } },
+  callWS: async (msg) => {
+    rec.push(msg);
+    if (msg.type === "zone/create") {
+      return { id: "zone.company", name: msg.name, icon: msg.icon, latitude: msg.latitude, longitude: msg.longitude, radius: msg.radius, passive: false };
+    }
+    if (String(msg.type).includes("list")) return [];
+    return {};
+  },
+  callService: async () => [],
+  callApi: async () => ({}),
+  localize: (s) => s,
+  formatEntityState: () => "",
+  formatEntityAttributeValue: () => "",
+  user: { name: "tester", is_admin: true },
+};
+
+try {
+  await import("../ha-cn-map-card.js");
+  const el = document.createElement("ha-cn-map-card");
+  el.setConfig({ type: "custom:ha-cn-map-card", entities: ["person.a"], basemap: "amap", show_zones: true });
+  document.getElementById("host").appendChild(el);
+  el.hass = hass;
+  await tick(250);
+
+  const $ = (sel) => el.shadowRoot.querySelector(sel);
+  ok(!!$("[data-add-place]"), "工具栏出现「添加地点」按钮");
+  ok(!!$("[data-place]") && $("[data-place]").hidden === true, "表单默认隐藏");
+
+  // --- 进入取点模式 ---
+  $("[data-add-place]").click();
+  ok($("[data-pick-hint]").hidden === false, "进入取点模式后提示条显示");
+  ok(el._picking === true, "卡片取点状态置位");
+
+  // --- 地图轻点选点 ---
+  const map = $(".cmc-map");
+  const r = map.getBoundingClientRect();
+  const x = r.left + r.width / 2 + 60, y = r.top + r.height / 2 + 30;
+  const raw = el._engine.latLngAt(x, y);
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, clientX: x, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, clientX: x, clientY: y, bubbles: true }));
+  await tick(80);
+  ok($("[data-place]").hidden === false, "轻点后弹出表单");
+  ok(el._pickDraft && Math.abs(el._pickDraft.lat - raw.lat) > 1e-4, "高德底图坐标已反向纠偏（GCJ→WGS）",
+    `raw=${raw.lat.toFixed(6)},${raw.lng.toFixed(6)} wgs=${el._pickDraft?.lat},${el._pickDraft?.lng}`);
+  ok(/^\d/.test($("[data-place-coord]").textContent), "表单回显坐标", $("[data-place-coord]").textContent);
+  ok($("[data-place-name]").value.length > 0, "名称有默认值", $("[data-place-name]").value);
+
+  // --- 空名称校验 ---
+  $("[data-place-name]").value = "   ";
+  $("[data-place-ok]").click();
+  await tick(60);
+  ok($("[data-place-err]").hidden === false && el._pickDraft !== null, "空名称被拦下且表单未关", $("[data-place-err]").textContent);
+
+  // --- 正常创建 ---
+  $("[data-place-name]").value = "公司";
+  $("[data-place-radius]").value = "200";
+  const draft = { ...el._pickDraft };
+  const before = rec.length;
+  $("[data-place-ok]").click();
+  await tick(200);
+  const sent = rec.slice(before).find((m) => m.type === "zone/create");
+  ok(!!sent, "发出了 zone/create");
+  if (sent) {
+    ok(sent.name === "公司", "名称正确", sent.name);
+    ok(sent.radius === 200, "半径取表单值", String(sent.radius));
+    ok(Math.abs(sent.latitude - draft.lat) < 1e-6 && Math.abs(sent.longitude - draft.lng) < 1e-6, "经纬度取自选点并回算为 WGS84",
+      `sent=${sent.latitude},${sent.longitude} draft=${draft.lat},${draft.lng}`);
+    ok(sent.passive === false, "passive=false");
+  }
+  ok(el._picking === false, "创建后退出取点模式");
+  ok($("[data-place]").hidden === true, "创建后表单关闭");
+  ok(el._config.show_zones === true, "自动打开区域显示");
+  ok($(".cmc-tip").textContent.includes("公司"), "出现成功提示", $(".cmc-tip").textContent);
+
+  // --- 取消路径：退回取点 ---
+  $("[data-add-place]").click();
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 2, clientX: x + 10, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 2, clientX: x + 10, clientY: y, bubbles: true }));
+  await tick(80);
+  ok($("[data-place]").hidden === false, "第二次选点也能弹表单");
+  $("[data-place-cancel]").click();
+  await tick(60);
+  ok($("[data-place]").hidden === true && $("[data-pick-hint]").hidden === false, "取消表单退回取点、提示条复原");
+  $("[data-pick-cancel]").click();
+  ok(el._picking === false && $("[data-pick-hint]").hidden === true, "点提示条取消后整体退出");
+
+  // --- 取点模式下不触发双击放大 ---
+  const z0 = el._engine.zoom;
+  $("[data-add-place]").click();
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 3, clientX: x, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 3, clientX: x, clientY: y, bubbles: true }));
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 4, clientX: x, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 4, clientX: x, clientY: y, bubbles: true }));
+  await tick(80);
+  ok(el._engine.zoom === z0, "取点模式连点不放大（避免落点错位）", `zoom ${z0} -> ${el._engine.zoom}`);
+
+  // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
+  const ta = document.createElement("ha-cn-map-card");
+  ta.style.display = "block";
+  ta.style.width = "360px";
+  ta.style.height = "300px";
+  ta.setConfig({ type: "custom:ha-cn-map-card", entities: ["person.a"], basemap: "amap", show_zones: true });
+  document.getElementById("host").appendChild(ta);
+  ta.hass = hass;
+  await tick(600);
+  const tcard = ta.shadowRoot.querySelector(".cmc-card");
+  ok(tcard.classList.contains("is-short"), "矮卡片挂上 is-short", `h=${tcard.clientHeight} styleH=${ta.style.height} cls=${tcard.className}`);
+  const lastBtn = tcard.querySelector("[data-fs]");
+  const cbox = tcard.getBoundingClientRect();
+  const lbox = lastBtn.getBoundingClientRect();
+  ok(lbox.bottom <= cbox.bottom + 0.5, "工具条最后一个按钮完整落在卡片内",
+    `btn.bottom=${lbox.bottom.toFixed(1)} card.bottom=${cbox.bottom.toFixed(1)}`);
+  ok(!!tcard.querySelector("[data-add-place]"), "矮卡片里也有「添加地点」按钮");
+} catch (e) {
+  lines.push(`FAIL 运行异常 :: ${e && e.stack ? e.stack : e}`);
+}
+document.getElementById("out").textContent = lines.join("\n");
+document.title = lines.some((l) => l.startsWith("FAIL")) ? "RESULT-FAIL" : "RESULT-PASS";
+</script>
