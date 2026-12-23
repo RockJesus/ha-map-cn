@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.0.7";
+var CARD_VERSION = "2.0.8";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1599,6 +1599,8 @@ var EDIT_VIEW_TAGS = /* @__PURE__ */ new Set([
   "hui-edit-view",
   "hui-edit-dashboard-view"
 ]);
+var DRAFT_ID = "__pick_draft__";
+var DRAFT_COLOR = "#ff9800";
 var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   static getStubConfig() {
     return { show_all: true, show_zones: true, show_zone_radius: true };
@@ -2660,15 +2662,20 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
           font-size:12px; border-radius:999px; padding:4px 10px; cursor:pointer;
         }
         .cmc-place {
-          position:absolute; inset:0; z-index:9; display:flex; align-items:center; justify-content:center;
-          padding:12px; background:rgba(0,0,0,.28);
+          position:absolute; inset:0; z-index:9; display:flex; align-items:flex-end; justify-content:center;
+          padding:10px; pointer-events:none;   /* 表单不挡地图：点地图可以直接换位置 */
         }
         .cmc-place[hidden] { display:none; }
         .cmc-place-b {
-          width:min(300px,100%); padding:14px; display:flex; flex-direction:column; gap:8px;
+          pointer-events:auto;
+          width:min(340px,100%); max-height:calc(100% - 4px); overflow:auto;
+          padding:12px 14px; display:flex; flex-direction:column; gap:7px;
           background:var(--cmc-surface); color:var(--cmc-text);
-          border-radius:var(--cmc-radius); box-shadow:var(--cmc-shadow); font-size:13px;
+          border-radius:var(--cmc-radius); box-shadow:0 6px 22px rgba(0,0,0,.3); font-size:13px;
         }
+        .cmc-place-check { display:flex; align-items:center; gap:6px; color:var(--cmc-text); font-size:12.5px; }
+        .cmc-place-check i { font-style:normal; color:var(--cmc-sub); font-size:11.5px; }
+        .cmc-place-tip { font-size:11.5px; color:var(--cmc-sub); }
         .cmc-place-h { font-size:14px; font-weight:600; }
         .cmc-place-row { display:flex; align-items:center; gap:8px; }
         .cmc-place-row > span { width:32px; flex:none; color:var(--cmc-sub); }
@@ -2729,7 +2736,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
             <label class="cmc-place-row"><span>名称</span><input data-place-name type="text" maxlength="50" placeholder="例如：公司"></label>
             <label class="cmc-place-row"><span>图标</span><input data-place-icon type="text" placeholder="mdi:map-marker（可留空）"></label>
             <label class="cmc-place-row"><span>半径</span><input data-place-radius type="number" min="20" max="100000" step="10" value="100"><i>米</i></label>
+            <label class="cmc-place-check"><input data-place-home type="checkbox"><span>设为家位置</span><i>只移动「我的家」，不新建区域</i></label>
             <div class="cmc-place-coord" data-place-coord></div>
+            <div class="cmc-place-tip">想换位置？直接再点地图即可</div>
             <div class="cmc-place-err" data-place-err hidden></div>
             <div class="cmc-place-f">
               <button data-place-cancel type="button">取消</button>
@@ -3170,6 +3179,12 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       e.stopPropagation();
       this._createZone();
     });
+    this.shadowRoot.querySelector("[data-place-name]")?.addEventListener("change", () => {
+      if (this._pickDraft) Promise.resolve().then(() => this._update());
+    });
+    this.shadowRoot.querySelector("[data-place-radius]")?.addEventListener("change", () => {
+      if (this._pickDraft) Promise.resolve().then(() => this._update());
+    });
     this.shadowRoot.querySelector("[data-place]")?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target?.tagName === "INPUT") {
         e.preventDefault();
@@ -3414,8 +3429,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     this._picking = true;
     this._pickDraft = null;
     this.shadowRoot.querySelector(".cmc-card")?.classList.add("is-picking");
-    const hint = this.shadowRoot.querySelector("[data-pick-hint]");
-    if (hint) hint.hidden = false;
+    this._setPickHint("轻点地图选择位置", false);
     this.shadowRoot.querySelector("[data-add-place]")?.setAttribute("aria-pressed", "true");
     const dlg = this.shadowRoot.querySelector("[data-place]");
     if (dlg) dlg.hidden = true;
@@ -3429,12 +3443,15 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     this._picking = false;
     this._pickDraft = null;
     this.shadowRoot.querySelector(".cmc-card")?.classList.remove("is-picking");
-    const hint = this.shadowRoot.querySelector("[data-pick-hint]");
-    if (hint) hint.hidden = true;
+    this._setPickHint("轻点地图选择位置", true);
     this.shadowRoot.querySelector("[data-add-place]")?.setAttribute("aria-pressed", "false");
     const dlg = this.shadowRoot.querySelector("[data-place]");
     if (dlg) dlg.hidden = true;
+    const homeBox = this.shadowRoot.querySelector("[data-place-home]");
+    if (homeBox) homeBox.checked = false;
+    this._setPlaceErr("");
     if (this._engine) this._engine._picking = false;
+    Promise.resolve().then(() => this._update());
   }
   /* 地图上点到的位置：底图坐标系 → WGS84，再弹表单（与拖动家标记同一套 GCJ 纠偏） */
   _onPlacePick(p) {
@@ -3452,12 +3469,23 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     if (dlg) dlg.hidden = false;
     const nameEl = this.shadowRoot.querySelector("[data-place-name]");
     if (nameEl) {
-      nameEl.value = this._nextZoneName();
+      if (!String(nameEl.value || "").trim()) nameEl.value = this._nextZoneName();
       nameEl.focus();
       nameEl.select?.();
     }
     const rEl = this.shadowRoot.querySelector("[data-place-radius]");
     if (rEl && !(Number(rEl.value) > 0)) rEl.value = "100";
+    Promise.resolve().then(() => this._update());
+  }
+  /* 顶部提示条：文案 + 按钮文字（连续添加时按钮变成「完成」）/ 显隐 */
+  _setPickHint(text, hidden) {
+    const hint = this.shadowRoot.querySelector("[data-pick-hint]");
+    if (!hint) return;
+    hint.hidden = !!hidden;
+    const sp = hint.querySelector("span");
+    if (sp && text) sp.textContent = text;
+    const btn = hint.querySelector("button");
+    if (btn) btn.textContent = hidden || text === "轻点地图选择位置" ? "取消" : "完成";
   }
   /* 关掉表单但仍在取点模式：可以换个位置重点 */
   _closePlaceDialog() {
@@ -3492,10 +3520,12 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const iconEl = this.shadowRoot.querySelector("[data-place-icon]");
     const radEl = this.shadowRoot.querySelector("[data-place-radius]");
     const okBtn = this.shadowRoot.querySelector("[data-place-ok]");
+    const homeEl = this.shadowRoot.querySelector("[data-place-home]");
+    const asHome = !!homeEl?.checked;
     const name = String(nameEl?.value || "").trim();
     const icon = String(iconEl?.value || "").trim();
     let radius = Math.round(Number(radEl?.value));
-    if (!name) {
+    if (!asHome && !name) {
       this._setPlaceErr("名称不能为空");
       nameEl?.focus();
       return;
@@ -3517,9 +3547,19 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     }
     if (okBtn) {
       okBtn.disabled = true;
-      okBtn.textContent = "创建中…";
+      okBtn.textContent = asHome ? "移动中…" : "创建中…";
     }
     try {
+      if (asHome) {
+        const okHome = await this._syncHomeToZone({ latitude: d.lat, longitude: d.lng }, `家已挪到：${d.lat}, ${d.lng}`);
+        if (okHome) {
+          this._exitPick();
+          this._toast("已把「我的家」移到该位置");
+        } else {
+          this._setPlaceErr("移动家失败，详情看卡片设置里的提示");
+        }
+        return;
+      }
       const payload = { type: "zone/create", name, latitude: d.lat, longitude: d.lng, radius, passive: false };
       if (icon) payload.icon = icon;
       const zone = await this._hass.callWS(payload);
@@ -3532,7 +3572,15 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       this._config = cfg;
       this._saveRuntime();
       this._persistConfig(cfg);
-      this._exitPick();
+      this._pickDraft = null;
+      const dlg = this.shadowRoot.querySelector("[data-place]");
+      if (dlg) dlg.hidden = true;
+      const nameInput = this.shadowRoot.querySelector("[data-place-name]");
+      if (nameInput) nameInput.value = "";
+      const homeBox = this.shadowRoot.querySelector("[data-place-home]");
+      if (homeBox) homeBox.checked = false;
+      this._setPlaceErr("");
+      this._setPickHint(`已添加「${name}」· 继续点地图加下一个`, false);
       this._toast(`已添加地点：${name}`);
       Promise.resolve().then(() => {
         this._update();
@@ -3754,10 +3802,12 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       this._persistConfig(next);
       this._setGeoHint(`${done}（已同步到家区域）`);
       Promise.resolve().then(() => this._update());
+      return true;
     } catch (err) {
       console.warn("[ha-cn-map-card] config/core/update failed:", err);
       this._setGeoHint(`${done}（同步到 HA 失败：${err?.message || err}）`);
       Promise.resolve().then(() => this._update());
+      return false;
     }
   }
   /* 地图上拖动家里的小房子：高德底图坐标 → WGS84 后写进 home_lat/home_lng */
@@ -4402,6 +4452,35 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
             pts.push({ lat, lng: lng + dLng }, { lat, lng: lng - dLng });
           }
         }
+      });
+    }
+    if (this._picking && this._pickDraft) {
+      let dLat = this._pickDraft.lat, dLng = this._pickDraft.lng;
+      if (this._basemapShift) [dLat, dLng] = GCJ.wgs2gcj(dLat, dLng);
+      const nameEl = this.shadowRoot.querySelector("[data-place-name]");
+      const radEl = this.shadowRoot.querySelector("[data-place-radius]");
+      const dName = String(nameEl?.value || "").trim() || "新地点";
+      const dRadius = Math.min(1e5, Math.max(20, Math.round(Number(radEl?.value)) || 100));
+      markers.push({
+        lat: dLat,
+        lng: dLng,
+        entityId: DRAFT_ID,
+        short: dName,
+        label: cfg.show_labels === false ? "" : dName,
+        clusterable: false,
+        icon: "mdi:map-marker-plus",
+        color: DRAFT_COLOR
+      });
+      zoneCircles.push({
+        entityId: DRAFT_ID,
+        lat: dLat,
+        lng: dLng,
+        radius: dRadius,
+        color: DRAFT_COLOR,
+        dashed: true,
+        fillOpacity: 0.1,
+        strokeOpacity: 0.6,
+        strokeWidth: 2
       });
     }
     this._lastMarkers = markers;
@@ -5139,4 +5218,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.0.7 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.0.8 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
