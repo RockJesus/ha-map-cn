@@ -502,6 +502,83 @@ try {
   $("[data-pick-cancel]").click();
   await tick(60);
 
+  // --- v2.1.6：地址多候选 ---
+  window.fetch = async () => ({
+    status: 200,
+    json: async () => ({ status: "1", info: "OK", geocodes: [
+      { formatted_address: "内蒙古自治区呼和浩特市新城区甲路 1 号", location: "111.685000,40.842000", level: "门牌号" },
+      { formatted_address: "内蒙古自治区呼和浩特市新城区乙路 9 号", location: "111.700000,40.850000", level: "兴趣点" },
+    ] }),
+  });
+  el._config.amap_web_key = "test-key";
+  $("[data-place-name]").value = "";
+  $("[data-place-addr]").value = "新城区某路";
+  $("[data-place-geo]").click();
+  await tick(200);
+  ok($("[data-place-geo-list]").hidden === false && $("[data-place-geo-list]").children.length === 2,
+    "多个结果时列候选", String($("[data-place-geo-list]").children.length));
+  ok(Math.abs(el._pickDraft.lng - 111.685) < 0.01, "默认先落到第一条", `${el._pickDraft.lat},${el._pickDraft.lng}`);
+  $("[data-place-geo-list]").children[1].click();
+  await tick(80);
+  ok(Math.abs(el._pickDraft.lng - 111.7) < 0.01 && Math.abs(el._pickDraft.lat - 40.85) < 0.01, "点第二条就定位到第二条", `${el._pickDraft.lat},${el._pickDraft.lng}`);
+  ok($("[data-place-geo-list]").children[1].getAttribute("aria-current") === "true", "选中的候选有 aria-current");
+
+  // 单条结果不显示候选列表
+  window.fetch = async () => ({
+    status: 200,
+    json: async () => ({ status: "1", info: "OK", geocodes: [{ formatted_address: "内蒙古自治区呼和浩特市新城区某路 1 号", location: "111.685000,40.842000" }] }),
+  });
+  await el._geocodeAddress("某路1号");
+  await tick(60);
+  ok($("[data-place-geo-list]").hidden === true, "单条结果不弹候选");
+
+  // --- v2.1.6：长按地图反查地址（逆地理编码） ---
+  window.fetch = async (u) => {
+    const s = String(u);
+    if (s.includes("/geocode/regeo")) {
+      return { status: 200, json: async () => ({ status: "1", info: "OK", regeocode: { formatted_address: "内蒙古自治区呼和浩特市新城区长按路 8 号", pois: [{ name: "长按便利店" }] } }) };
+    }
+    return { status: 200, json: async () => ({ status: "1", info: "OK", geocodes: [] }) };
+  };
+  $("[data-pick-cancel]").click(); await tick(60);
+  $("[data-add-place]").click(); await tick(60);
+  $("[data-place-name]").value = "";
+  const mapEl = el.shadowRoot.querySelector(".cmc-map");
+  const llp = el._engine.latLngAt(300, 220);
+  await el._onPlaceLongPress({ lat: llp.lat, lng: llp.lng, x: 300, y: 220 });
+  await tick(120);
+  ok(!!el._pickDraft, "长按就地落了针");
+  ok($("[data-place-name]").value === "长按便利店", "名称被替换成反查到的 POI 名", $("[data-place-name]").value);
+  ok(/长按路 8 号/.test($("[data-place-addr]").value), "地址行写回完整地址", $("[data-place-addr]").value);
+  // 已经打过名字时不被覆盖
+  $("[data-place-name]").value = "我自己打的";
+  el._pickDraft = null;
+  await el._onPlaceLongPress({ lat: llp.lat, lng: llp.lng, x: 300, y: 220 });
+  await tick(120);
+  ok($("[data-place-name]").value === "我自己打的", "用户已填的名字不被覆盖", $("[data-place-name]").value);
+
+  // 引擎层：长按 600ms 触发 onPlaceLongPress，抬起不再当轻点
+  let lpN = 0, pickN = 0;
+  const lpBak = el._engine.onPlaceLongPress, pickBak = el._engine.onPlacePick;
+  el._engine.onPlaceLongPress = () => { lpN++; };
+  el._engine.onPlacePick = () => { pickN++; };
+  el._engine._picking = true;
+  const pd = new PointerEvent("pointerdown", { pointerId: 71, clientX: 320, clientY: 240, bubbles: true });
+  mapEl.dispatchEvent(pd);
+  await tick(750);
+  ok(lpN === 1, "长按 600ms 触发反查回调", String(lpN));
+  mapEl.dispatchEvent(new PointerEvent("pointerup", { pointerId: 71, clientX: 320, clientY: 240, bubbles: true }));
+  await tick(60);
+  ok(pickN === 0, "长按抬手不再当成轻点落点", String(pickN));
+  // 短按仍然落点（长按后 500ms 内会吞掉误触，先等过去）
+  await tick(600);
+  mapEl.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 72, clientX: 320, clientY: 240, bubbles: true }));
+  await tick(120);
+  mapEl.dispatchEvent(new PointerEvent("pointerup", { pointerId: 72, clientX: 320, clientY: 240, bubbles: true }));
+  await tick(60);
+  ok(pickN === 1 && lpN === 1, "短按照常落点", `pick=${pickN} lp=${lpN}`);
+  el._engine.onPlaceLongPress = lpBak; el._engine.onPlacePick = pickBak;
+
   // --- v2.1.5：删除确认条列出引用的自动化名 ---
   states["zone.company"] = states["zone.company"] || { entity_id: "zone.company", state: "0", attributes: { friendly_name: "公司", latitude: 39.91, longitude: 116.42, radius: 200 } };
   el.hass = hass;

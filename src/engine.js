@@ -1167,6 +1167,10 @@ class CnTileEngine extends EventTarget {
       const r = el.getBoundingClientRect();
       return { x: clientX - r.left, y: clientY - r.top };
     };
+    // 取点模式下的「长按地图」：600ms 不动就地反查地址（onPlaceLongPress），
+    // 触发后把这根指针标记为已消化，抬起时不再当成轻点落点
+    let longTimer = null, longId = null, longSeen = false;
+    const cancelLong = () => { if (longTimer) { clearTimeout(longTimer); longTimer = null; } longId = null; };
     el.addEventListener("pointerdown", (e) => {
       if (this._readonly) return;
       // 用户手势立即接管，取消进行中的飞行动画（官方"抢方向盘"行为）
@@ -1174,6 +1178,20 @@ class CnTileEngine extends EventTarget {
       if (this._suspendedPointers.has(e.pointerId)) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY });
       try { el.setPointerCapture(e.pointerId); } catch {}
+      if (this._picking && pts.size === 1 && !this._suspendedPointers.has(e.pointerId)) {
+        cancelLong();
+        longId = e.pointerId; longSeen = false;
+        const sx = e.clientX, sy = e.clientY;
+        longTimer = setTimeout(() => {
+          longTimer = null;
+          const p = pts.get(longId);
+          if (!p || Math.hypot(p.x - sx, p.y - sy) > 10) return;   // 已经拖动：当平移，不算长按
+          const ll = this.latLngAt(sx, sy);
+          longSeen = true;
+          this._suppressClickUntil = Date.now() + 500;
+          this.onPlaceLongPress?.({ lat: ll.lat, lng: ll.lng, x: sx, y: sy });
+        }, 600);
+      }
       if (pts.size === 2) {
         const [a, b] = [...pts.values()];
         pinchD0 = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1215,6 +1233,15 @@ class CnTileEngine extends EventTarget {
       const p = pts.get(e.pointerId);
       const dragged = p ? Math.hypot(e.clientX - p.px, e.clientY - p.py) > 10 : false;
       const now = Date.now();
+      // 这一下是长按（已就地反查地址）：不当轻点、不当双击
+      if (longSeen && e.pointerId === longId) {
+        longSeen = false; cancelLong();
+        this._lastTap = {};
+        pts.delete(e.pointerId); this._suspendedPointers.delete(e.pointerId);
+        if (pts.size < 2) pinchD0 = 0;
+        return;
+      }
+      cancelLong();
       // 取点模式（卡片内新建地点）：单指轻点直接回传坐标，不做双击放大累积，
       // 避免“先点一下放大一级、第二下才落点”的错位。
       if (this._picking && !pinchMoved && !dragged && now >= (this._suppressClickUntil || 0)) {
