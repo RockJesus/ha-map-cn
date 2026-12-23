@@ -1272,6 +1272,8 @@ class HaCnMapCard extends HTMLElement {
             <div class="cmc-place-h">添加地点</div>
             <label class="cmc-place-row"><span>名称</span><input data-place-name type="text" maxlength="50" placeholder="例如：公司"></label>
             <label class="cmc-place-row"><span>图标</span><input data-place-icon type="text" placeholder="mdi:map-marker（可留空）"></label>
+            <label class="cmc-place-row"><span>地址</span><input data-place-addr type="text" placeholder="输入地址后回车或点「查」"></label>
+            <label class="cmc-place-row"><span></span><button type="button" class="cmc-set-btn" data-place-geo>查地址坐标</button></label>
             <label class="cmc-place-row"><span>坐标</span><input data-place-ll type="text" inputmode="decimal" placeholder="lat,lng 可直接粘贴"></label>
             <label class="cmc-place-row"><span>半径</span><input data-place-radius type="number" min="20" max="100000" step="10" value="100"><i>米</i></label>
             <label class="cmc-place-check"><input data-place-home type="checkbox"><span>设为家位置</span><i>只移动「我的家」，不新建区域</i></label>
@@ -1422,6 +1424,9 @@ class HaCnMapCard extends HTMLElement {
                   <input type="number" min="10" max="120" step="1" data-d="snap_px" placeholder="44">
                 </label>
                 <button type="button" class="cmc-set-btn" data-snap-preview>预览吸附范围</button>
+                <label>高德 Web 服务 Key（用于地址查坐标）
+                  <input type="text" data-d="amap_web_key" placeholder="在高德开放平台申请「Web 服务」类型 Key">
+                </label>
               </div>
 
               <div class="cmc-set-sec">
@@ -1679,12 +1684,17 @@ class HaCnMapCard extends HTMLElement {
       if (bar) { bar.dataset.for = id; bar.hidden = false; }
       // 引用扫描：search/related 会列出用到这个实体的自动化/脚本，删掉后它们会失效
       let refs = 0;
+      let names = [];
       try {
         const rel = await this._hass.callWS({ type: "search/related", item_type: "entity", item_id: id });
-        refs = (rel?.automation?.length || 0) + (rel?.script?.length || 0);
+        const ids = [...(rel?.automation || []), ...(rel?.script || [])];
+        refs = ids.length;
+        names = ids.map((eid) => this._hass?.states?.[eid]?.attributes?.friendly_name || eid);
       } catch { /* 老版本或不支持就不提示 */ }
       if (refs > 0 && this._detailEntity === id && occEl) {
-        occEl.textContent = `${lines.length ? lines.join(" ") + " " : ""}另有 ${refs} 个自动化/脚本引用了这个区域，删除后相关触发会失效`;
+        const shown = names.slice(0, 3).join("、");
+        const more = names.length > 3 ? ` 等 ${names.length} 个` : "";
+        occEl.textContent = `${lines.length ? lines.join(" ") + " " : ""}另有 ${refs} 个自动化/脚本引用了这个区域（${shown}${more}），删除后相关触发会失效`;
         occEl.hidden = false;
       }
     });
@@ -1855,6 +1865,17 @@ class HaCnMapCard extends HTMLElement {
     // 名称/半径改动后刷新预览针与半径圈（用 change，避免每个按键都重建标记）
     this.shadowRoot.querySelector("[data-place-name]")?.addEventListener("change", () => {
       if (this._pickDraft) Promise.resolve().then(() => this._update());
+    });
+    const addrEl = this.shadowRoot.querySelector("[data-place-addr]");
+    this.shadowRoot.querySelector("[data-place-geo]")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._geocodeAddress(addrEl?.value);
+    });
+    addrEl?.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      this._geocodeAddress(addrEl.value);
     });
     const llEl = this.shadowRoot.querySelector("[data-place-ll]");
     llEl?.addEventListener("change", () => { this._applyPlaceLL(llEl.value); });
@@ -2150,6 +2171,8 @@ class HaCnMapCard extends HTMLElement {
     if (distEl) { distEl.textContent = ""; distEl.hidden = true; }
     const llIn2 = this.shadowRoot.querySelector("[data-place-ll]");
     if (llIn2) llIn2.value = "";
+    const addrIn = this.shadowRoot.querySelector("[data-place-addr]");
+    if (addrIn) addrIn.value = "";
     this._syncPlaceSnap(null);
     this._setPlaceErr("");
     if (this._engine) this._engine._picking = false;
@@ -2213,6 +2236,56 @@ class HaCnMapCard extends HTMLElement {
     if (llIn) llIn.value = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
     this._syncPlaceDist();
     if (d.phase === "end") Promise.resolve().then(() => this._update());
+  }
+
+  /* 地址 → 坐标：调高德 Web 服务地理编码（GCJ-02），再转 WGS84 存草稿。
+     Key 存在卡片配置里（设置面板可填），没有 Key 就提示去填，不静默失败 */
+  async _geocodeAddress(raw, opts = {}) {
+    const addr = String(raw || "").trim();
+    if (!addr) { this._setPlaceErr("先输入地址"); return false; }
+    const key = String(this._config?.amap_web_key || "").trim();
+    if (!key) { this._setPlaceErr("还没填高德 Web 服务 Key：地图设置 → 取点 → 高德 Web 服务 Key"); return false; }
+    const btn = this.shadowRoot.querySelector("[data-place-geo]");
+    if (btn && !opts.silent) { btn.disabled = true; btn.textContent = "查询中…"; }
+    try {
+      const url = `https://restapi.amap.com/v3/geocode/geo?key=${encodeURIComponent(key)}&address=${encodeURIComponent(addr)}&output=JSON`;
+      const res = await fetch(url, { mode: "cors", credentials: "omit" });
+      const data = await res.json();
+      if (String(data?.status) !== "1") {
+        const info = data?.info || `HTTP ${res.status}`;
+        this._setPlaceErr(`地址查询失败：${info}${info === "INVALID_USER_KEY" ? "（Key 类型要选「Web 服务」）" : ""}`);
+        return false;
+      }
+      const geo = Array.isArray(data.geocodes) ? data.geocodes[0] : null;
+      const loc = String(geo?.location || "").split(",");
+      const gLat = Number(loc[1]), gLng = Number(loc[0]);
+      if (!Number.isFinite(gLat) || !Number.isFinite(gLng)) { this._setPlaceErr("地址没查到坐标，换个更具体的写法试试"); return false; }
+      // 高德返回 GCJ-02，统一转成 WGS84 再存（和取点、拖动走同一套坐标口径）
+      const [lat, lng] = GCJ.gcj2wgs(gLat, gLng);
+      this._pickDraft = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+      this._syncPlaceSnap(null);
+      this._setPlaceErr("");
+      const coord = this.shadowRoot.querySelector("[data-place-coord]");
+      if (coord) coord.textContent = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
+      const ll = this.shadowRoot.querySelector("[data-place-ll]");
+      if (ll) ll.value = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
+      const nm = this.shadowRoot.querySelector("[data-place-name]");
+      if (nm && !String(nm.value || "").trim() && geo?.formatted_address) {
+        nm.value = String(geo.formatted_address).slice(0, 50);
+      }
+      this._syncPlaceDist();
+      let vLat = gLat, vLng = gLng;
+      if (this._basemapShift) [vLat, vLng] = GCJ.wgs2gcj(this._pickDraft.lat, this._pickDraft.lng);
+      this._engine?.flyTo?.(vLat, vLng, Math.max(this._engine.zoom || 12, 15), 420);
+      Promise.resolve().then(() => this._update());
+      return true;
+    } catch (err) {
+      console.warn("[ha-map-cn] geocode failed:", err);
+      this._setPlaceErr(`地址查询失败：${err?.message || err}`);
+      return false;
+    } finally {
+      if (btn && !opts.silent) { btn.disabled = false; btn.textContent = "查地址坐标"; }
+    }
   }
 
   /* 粘贴「lat,lng」直接定位：支持逗号/空格/中文逗号分隔，前后可以有括号和空格 */

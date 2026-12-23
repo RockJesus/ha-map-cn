@@ -14,6 +14,7 @@ const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 const states = {
   "zone.home": { entity_id: "zone.home", state: "0", attributes: { friendly_name: "我的家", latitude: 39.9042, longitude: 116.4074, radius: 100, icon: "mdi:home" } },
+  "automation.a": { entity_id: "automation.a", state: "on", attributes: { friendly_name: "回家开灯" } },
   "person.a": { entity_id: "person.a", state: "home", attributes: { friendly_name: "小明", latitude: 39.95, longitude: 116.45 } },
 };
 const rec = [];
@@ -28,7 +29,7 @@ const hass = {
     }
     if (String(msg.type).includes("list")) return [];
     if (msg.type === "config/core/update") return {};
-    if (msg.type === "search/related") return { automation: ["auto.1"], script: [] };
+    if (msg.type === "search/related") return { automation: ["automation.a"], script: [] };
     return {};
   },
   callService: async () => [],
@@ -464,6 +465,56 @@ try {
   $("[data-det-del-no]").click();
   el._detailEntity = "";
 
+
+  // --- v2.1.5：地址查坐标 ---
+  const fetchBak = window.fetch;
+  window.fetch = async () => ({
+    status: 200,
+    json: async () => ({ status: "1", info: "OK", geocodes: [{ formatted_address: "内蒙古自治区呼和浩特市新城区某路 1 号", location: "111.685000,40.842000" }] }),
+  });
+  if (!el._picking) { $("[data-add-place]").click(); await tick(40); }
+  ok(!!$("[data-place-addr]") && !!$("[data-place-geo]"), "表单有地址输入与查询按钮");
+  el._config.amap_web_key = "test-key";
+  $("[data-place-name]").value = "";
+  $("[data-place-addr]").value = "呼和浩特市新城区某路1号";
+  $("[data-place-geo]").click();
+  await tick(200);
+  ok(el._pickDraft && Math.abs(el._pickDraft.lng - 111.685) < 0.01 && Math.abs(el._pickDraft.lat - 40.842) < 0.01,
+    "地址查到坐标并落针", el._pickDraft ? `${el._pickDraft.lat},${el._pickDraft.lng}` : "(空)");
+  ok(!!el._pickDraft && (Math.abs(el._pickDraft.lng - 111.685) > 1e-5 || Math.abs(el._pickDraft.lat - 40.842) > 1e-5), "高德 GCJ-02 已转成 WGS84");
+  ok($("[data-place-name]").value.length > 0, "名称空着时用地址回填", $("[data-place-name]").value);
+  ok($("[data-place-coord]").textContent.includes("40.84"), "坐标行同步", $("[data-place-coord]").textContent);
+
+  // 无 Key 时给明确提示
+  const keyBak = el._config.amap_web_key;
+  delete el._config.amap_web_key;
+  await el._geocodeAddress("随便一条路");
+  await tick(30);
+  ok(/高德 Web 服务 Key/.test($("[data-place-err]").textContent), "没填 Key 时提示去设置里填", $("[data-place-err]").textContent);
+  el._config.amap_web_key = "test-key";
+  // 接口报错时把 info 透出来
+  window.fetch = async () => ({ status: 200, json: async () => ({ status: "0", info: "INVALID_USER_KEY" }) });
+  await el._geocodeAddress("随便一条路");
+  await tick(30);
+  ok(/INVALID_USER_KEY/.test($("[data-place-err]").textContent), "Key 无效时透出接口原因", $("[data-place-err]").textContent);
+  window.fetch = fetchBak;
+  if (keyBak === undefined) delete el._config.amap_web_key; else el._config.amap_web_key = keyBak;
+  $("[data-pick-cancel]").click();
+  await tick(60);
+
+  // --- v2.1.5：删除确认条列出引用的自动化名 ---
+  states["zone.company"] = states["zone.company"] || { entity_id: "zone.company", state: "0", attributes: { friendly_name: "公司", latitude: 39.91, longitude: 116.42, radius: 200 } };
+  el.hass = hass;
+  await tick(60);
+  el._detailEntity = "zone.company";
+  el._renderDetailHeader();
+  await tick(30);
+  $("[data-det-del]").click();
+  await tick(220);
+  ok(/回家开灯/.test($("[data-det-occ]").textContent), "确认条写出引用它的自动化名称", $("[data-det-occ]").textContent);
+  $("[data-det-del-no]").click();
+  el._detailEntity = "";
+
   // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
   const twrap = document.createElement("div");
   twrap.style.cssText = "width:360px;height:300px;position:relative";
@@ -490,11 +541,11 @@ try {
   // 否则真实布局的回调可能在断言前后把 class 改回去（曾出现过偶发失败）
   try { ta._ro?.disconnect?.(); } catch {}
   Object.defineProperty(tcard, "clientHeight", { configurable: true, value: 300 });
+  // 同步连算几次并立即断言：中间不 await，避免挂起的 rAF/RO 回调在断言前用真实高度把 class 改回去
   ta._syncCtrlDensity();
-  await tick(40);           // 等挂起的 ResizeObserver 回调先生效，再按伪造高度定一次，避免断言被真实布局覆盖
   ta._syncCtrlDensity();
   ok(tcard.classList.contains("is-short") && tcard.classList.contains("is-tiny"), "300px 高判定为 is-short + is-tiny");
-  await tick(30);
+  ta._syncCtrlDensity();
   ok(getComputedStyle(tcard.querySelector("[data-lock]")).display === "none", "极矮时「锁定家位置」隐藏");
   delete tcard.clientHeight;
   ok(!!tcard.querySelector("[data-add-place]"), "矮卡片里也有「添加地点」按钮");
