@@ -33,7 +33,10 @@ const EDIT_VIEW_TAGS = new Set([
 const DRAFT_ID = "__pick_draft__";
 const DRAFT_COLOR = "#ff9800";
 const SNAP_COLOR = "#00a86b";
-const SNAP_HL_ID = "__pick_snap_hl__";   // 吸附目标的高亮环（只在吸附时画）   // 吸附到人/设备时的预览针配色（区别于自由落点）
+// 吸附目标的高亮环（只在吸附时画）
+const SNAP_HL_ID = "__pick_snap_hl__";
+// 「预览吸附范围」的临时圈（每个可吸附对象一圈）
+const SNAP_PREV_ID = "__snap_preview__";
 class HaCnMapCard extends HTMLElement {
   static getStubConfig() {
     return { show_all: true, show_zones: true, show_zone_radius: true };
@@ -1190,6 +1193,11 @@ class HaCnMapCard extends HTMLElement {
         }
         .cmc-det-occ[hidden] { display:none; }
         .cmc-det-occ b { font-weight:500; }
+        .cmc-set-btn {
+          margin-top:6px; padding:6px 12px; font:inherit; font-size:13px; cursor:pointer;
+          border-radius:8px; color:var(--primary-color,#03a9f4);
+          background:transparent; border:1px solid var(--cmc-divider);
+        }
         .cmc-editbar {
           display:flex; flex-direction:column; gap:6px; margin:0 12px 8px;
           padding:10px 12px; border-radius:10px; background:var(--cmc-fill);
@@ -1413,6 +1421,7 @@ class HaCnMapCard extends HTMLElement {
                 <label>吸附半径（像素，10–120）
                   <input type="number" min="10" max="120" step="1" data-d="snap_px" placeholder="44">
                 </label>
+                <button type="button" class="cmc-set-btn" data-snap-preview>预览吸附范围</button>
               </div>
 
               <div class="cmc-set-sec">
@@ -1651,22 +1660,33 @@ class HaCnMapCard extends HTMLElement {
     });
 
     // 删除地点：先弹内联确认条，确认后才发 zone/delete（不弹独立窗口）
-    panel.querySelector("[data-det-del]")?.addEventListener("click", (e) => {
+    panel.querySelector("[data-det-del]")?.addEventListener("click", async (e) => {
       e.stopPropagation();
+      const id = this._detailEntity;
       const bar = panel.querySelector("[data-det-delbar]");
       const nameEl = panel.querySelector("[data-det-delname]");
-      const st = this._hass?.states?.[this._detailEntity];
-      if (nameEl) nameEl.textContent = st?.attributes?.friendly_name || this._detailEntity;
+      const st = this._hass?.states?.[id];
+      if (nameEl) nameEl.textContent = st?.attributes?.friendly_name || id;
       // 占用提示：当前 state 指向这个区域的实体（人在此区域时 HA 直接把 state 写成 zone id）
-      const occ = Object.values(this._hass?.states || {}).filter((x) => x && x.state === this._detailEntity).length;
+      const occ = Object.values(this._hass?.states || {}).filter((x) => x && x.state === id).length;
       const occEl = panel.querySelector("[data-det-occ]");
+      const lines = [];
+      if (occ > 0) lines.push(`注意：当前有 ${occ} 个对象在这个区域里，删除后它们会显示为「离家」以外的普通状态`);
       if (occEl) {
-        occEl.textContent = occ > 0
-          ? `注意：当前有 ${occ} 个对象在这个区域里，删除后它们会显示为「离家」以外的普通状态`
-          : "";
-        occEl.hidden = occ === 0;
+        occEl.textContent = lines.join(" ");
+        occEl.hidden = lines.length === 0;
       }
-      if (bar) { bar.dataset.for = this._detailEntity; bar.hidden = false; }
+      if (bar) { bar.dataset.for = id; bar.hidden = false; }
+      // 引用扫描：search/related 会列出用到这个实体的自动化/脚本，删掉后它们会失效
+      let refs = 0;
+      try {
+        const rel = await this._hass.callWS({ type: "search/related", item_type: "entity", item_id: id });
+        refs = (rel?.automation?.length || 0) + (rel?.script?.length || 0);
+      } catch { /* 老版本或不支持就不提示 */ }
+      if (refs > 0 && this._detailEntity === id && occEl) {
+        occEl.textContent = `${lines.length ? lines.join(" ") + " " : ""}另有 ${refs} 个自动化/脚本引用了这个区域，删除后相关触发会失效`;
+        occEl.hidden = false;
+      }
     });
     panel.querySelector("[data-det-del-no]")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1739,6 +1759,11 @@ class HaCnMapCard extends HTMLElement {
     panel.querySelectorAll("[data-d]").forEach((el) => {
       const evt = el.type === "checkbox" || el.tagName === "SELECT" || el.dataset.lazy !== undefined ? "change" : "input";
       el.addEventListener(evt, () => this._onDrawerChange(el));
+    });
+    panel.querySelector("[data-snap-preview]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      this._toggleSnapPreview();
     });
     // 恢复为 YAML 配置（清掉本浏览器存的设置）
     this.shadowRoot.querySelector("[data-reset]")?.addEventListener("click", (e) => {
@@ -2252,6 +2277,21 @@ class HaCnMapCard extends HTMLElement {
     }
     if (!best) return { lat, lng, hit: null };
     return { lat: Number(best.lat.toFixed(6)), lng: Number(best.lng.toFixed(6)), hit: best.name };
+  }
+
+  /* 预览吸附范围：给每个可吸附的人/设备画一圈「落进去就会被吸」的范围，6 秒后自动收 */
+  _toggleSnapPreview() {
+    const on = !this._snapPrev;
+    this._snapPrev = on;
+    clearTimeout(this._snapPrevTimer);
+    if (on) {
+      this._snapPrevTimer = setTimeout(() => {
+        this._snapPrev = false;
+        Promise.resolve().then(() => this._update());
+      }, 6000);
+      this._toast("灰色圈内落点会被吸附（6 秒后自动隐藏）", 3200);
+    }
+    Promise.resolve().then(() => this._update());
   }
 
   /* 显示/清掉「已吸附到 X」的提示 */
@@ -3417,6 +3457,26 @@ class HaCnMapCard extends HTMLElement {
           color: SNAP_COLOR, dashed: false, fillOpacity: 0.1, strokeOpacity: 0.95, strokeWidth: 2,
         });
       }
+    }
+
+    // 「预览吸附范围」：不依赖取点模式，独立画在每个人/设备周围
+    if (this._snapPrev) {
+      const refPt = this._homeWgs84() || { lat: 39.9, lng: 116.4 };
+      const zz = Number(this._engine?.zoom) || 12;
+      const mppP = (156543.03392 * Math.cos((refPt.lat * Math.PI) / 180)) / 2 ** zz;
+      const pxP = Math.min(120, Math.max(10, Number(cfg.snap_px) || 44));
+      const gg = this._listEntries();
+      [...gg.people, ...gg.devices].forEach((st, i) => {
+        const a = st.attributes || {};
+        const la = Number(a.latitude), ln = Number(a.longitude);
+        if (!Number.isFinite(la) || !Number.isFinite(ln)) return;
+        let pLat = la, pLng = ln;
+        if (this._basemapShift) [pLat, pLng] = GCJ.wgs2gcj(pLat, pLng);
+        zoneCircles.push({
+          entityId: `${SNAP_PREV_ID}_${i}`, lat: pLat, lng: pLng, radius: Math.max(15, Math.round(mppP * pxP)),
+          color: "#90a4ae", dashed: true, fillOpacity: 0.06, strokeOpacity: 0.5, strokeWidth: 1,
+        });
+      });
     }
 
     this._lastMarkers = markers; // 聚焦缩放要用显示坐标（已按底图纠偏）算最近标记

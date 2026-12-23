@@ -28,6 +28,7 @@ const hass = {
     }
     if (String(msg.type).includes("list")) return [];
     if (msg.type === "config/core/update") return {};
+    if (msg.type === "search/related") return { automation: ["auto.1"], script: [] };
     return {};
   },
   callService: async () => [],
@@ -432,6 +433,37 @@ try {
   await tick(100);
   ok(el._snapPlacePoint(base3.lat, base3.lng).hit === "小六", "重新打开后面板配置生效");
 
+
+  // --- v2.1.4：吸附范围预览 ---
+  el.hass = hass;
+  await tick(60);
+  $("[data-gear]").click();
+  await tick(120);
+  ok(!!el.shadowRoot.querySelector("[data-snap-preview]"), "设置面板有「预览吸附范围」按钮");
+  const prevCount = () => (el._engine._accCircles || []).filter((c) => String(c.entityId).startsWith("__snap_preview__")).length;
+  el.shadowRoot.querySelector("[data-snap-preview]").click();
+  await tick(150);
+  ok(el._snapPrev === true && prevCount() > 0, "点按钮后画出吸附范围圈", String(prevCount()));
+  const prevRadius = (el._engine._accCircles || []).find((c) => String(c.entityId).startsWith("__snap_preview__"));
+  const zoomN = Number(el._engine.zoom) || 12;
+  const mppN = (156543.03392 * Math.cos((39.9 * Math.PI) / 180)) / 2 ** zoomN;
+  ok(prevRadius && Math.abs(prevRadius.radius - Math.max(15, Math.round(mppN * 44))) <= 2, "预览圈半径来自 snap_px", prevRadius ? `${Math.round(prevRadius.radius)} vs ${Math.round(mppN * 44)}` : "(无)");
+  el.shadowRoot.querySelector("[data-snap-preview]").click();
+  await tick(150);
+  ok(el._snapPrev === false && prevCount() === 0, "再点一次关掉预览");
+  el.shadowRoot.querySelector("[data-gear]")?.click();
+  await tick(100);
+
+  // --- v2.1.4：删除前的自动化引用提示 ---
+  el._detailEntity = "zone.company";
+  el._renderDetailHeader();
+  await tick(30);
+  $("[data-det-del]").click();
+  await tick(200);
+  ok($("[data-det-occ]").hidden === false && /自动化\/脚本引用/.test($("[data-det-occ]").textContent), "删除前提示自动化引用数", $("[data-det-occ]").textContent);
+  $("[data-det-del-no]").click();
+  el._detailEntity = "";
+
   // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
   const twrap = document.createElement("div");
   twrap.style.cssText = "width:360px;height:300px;position:relative";
@@ -454,7 +486,9 @@ try {
   const hShort = fsBtn().height;
   ok(hShort < hNormal, "is-short 真的把工具条按钮收窄了", `${hNormal} -> ${hShort}`);
   ok(fsBtn().bottom <= tcard.getBoundingClientRect().bottom + 0.5, "收窄后最后一个按钮仍在卡片内");
-  // 密度判定逻辑：用伪造的 clientHeight 覆盖真实布局
+  // 密度判定逻辑：先摘掉 ResizeObserver，再用伪造的 clientHeight 覆盖真实布局，
+  // 否则真实布局的回调可能在断言前后把 class 改回去（曾出现过偶发失败）
+  try { ta._ro?.disconnect?.(); } catch {}
   Object.defineProperty(tcard, "clientHeight", { configurable: true, value: 300 });
   ta._syncCtrlDensity();
   await tick(40);           // 等挂起的 ResizeObserver 回调先生效，再按伪造高度定一次，避免断言被真实布局覆盖
