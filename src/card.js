@@ -1173,6 +1173,8 @@ class HaCnMapCard extends HTMLElement {
         .cmc-place-coord { font-size:12px; color:var(--cmc-sub); font-variant-numeric:tabular-nums; }
         .cmc-place-dist { font-size:12px; color:var(--cmc-sub); }
         .cmc-place-dist[hidden] { display:none; }
+        .cmc-place-snap { font-size:12px; color:var(--primary-color,#03a9f4); }
+        .cmc-place-snap[hidden] { display:none; }
         /* 删除地点的确认条（详情页内联，不弹独立窗口） */
         .cmc-delbar {
           display:flex; flex-direction:column; gap:8px; margin:0 12px 8px;
@@ -1180,6 +1182,12 @@ class HaCnMapCard extends HTMLElement {
           background:var(--cmc-fill); color:var(--cmc-text);
         }
         .cmc-delbar[hidden] { display:none; }
+        .cmc-det-occ {
+          margin:0 12px 8px; padding:8px 10px; border-radius:10px; font-size:12.5px;
+          background:var(--cmc-fill); color:var(--cmc-text);
+        }
+        .cmc-det-occ[hidden] { display:none; }
+        .cmc-det-occ b { font-weight:500; }
         .cmc-editbar {
           display:flex; flex-direction:column; gap:6px; margin:0 12px 8px;
           padding:10px 12px; border-radius:10px; background:var(--cmc-fill);
@@ -1259,6 +1267,7 @@ class HaCnMapCard extends HTMLElement {
             <label class="cmc-place-check"><input data-place-home type="checkbox"><span>设为家位置</span><i>只移动「我的家」，不新建区域</i></label>
             <div class="cmc-place-coord" data-place-coord></div>
             <div class="cmc-place-dist" data-place-dist></div>
+            <div class="cmc-place-snap" data-place-snap hidden></div>
             <div class="cmc-place-tip">想换位置？直接再点地图即可</div>
             <div class="cmc-place-err" data-place-err hidden></div>
             <div class="cmc-place-f">
@@ -1332,6 +1341,7 @@ class HaCnMapCard extends HTMLElement {
                 <button type="button" class="cmc-delbar-yes" data-det-del-yes>删除</button>
               </div>
             </div>
+            <div class="cmc-det-occ" data-det-occ-list hidden></div>
             <div class="cmc-act">
               <div class="cmc-act-h">
                 <svg viewBox="0 0 24 24"><path d="${ICONS.history}"/></svg>
@@ -2105,6 +2115,7 @@ class HaCnMapCard extends HTMLElement {
     if (distEl) { distEl.textContent = ""; distEl.hidden = true; }
     const llIn2 = this.shadowRoot.querySelector("[data-place-ll]");
     if (llIn2) llIn2.value = "";
+    this._syncPlaceSnap(null);
     this._setPlaceErr("");
     if (this._engine) this._engine._picking = false;
     // 退出时必须重画一次：否则橙色预览针会留在图上（它只存在于 _update 生成的标记里）
@@ -2117,7 +2128,9 @@ class HaCnMapCard extends HTMLElement {
     let lat = p.lat, lng = p.lng;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     if (this._basemapShift) [lat, lng] = GCJ.gcj2wgs(lat, lng);
-    this._pickDraft = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    const snapped = this._snapPlacePoint(lat, lng);
+    this._pickDraft = { lat: Number(snapped.lat.toFixed(6)), lng: Number(snapped.lng.toFixed(6)) };
+    this._syncPlaceSnap(snapped.hit);
     const hint = this.shadowRoot.querySelector("[data-pick-hint]");
     if (hint) hint.hidden = true;
     const coord = this.shadowRoot.querySelector("[data-place-coord]");
@@ -2156,7 +2169,9 @@ class HaCnMapCard extends HTMLElement {
     let lat = d.lat, lng = d.lng;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     if (this._basemapShift) [lat, lng] = GCJ.gcj2wgs(lat, lng);
-    this._pickDraft = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    const snapped = this._snapPlacePoint(lat, lng);
+    this._pickDraft = { lat: Number(snapped.lat.toFixed(6)), lng: Number(snapped.lng.toFixed(6)) };
+    this._syncPlaceSnap(snapped.hit);
     const coord = this.shadowRoot.querySelector("[data-place-coord]");
     if (coord) coord.textContent = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
     const llIn = this.shadowRoot.querySelector("[data-place-ll]");
@@ -2197,18 +2212,53 @@ class HaCnMapCard extends HTMLElement {
     el.hidden = !txt;
   }
 
+  /* 两点间球面距离（米），全部用 WGS84 坐标算，跟底图偏移无关 */
+  _haversine(a, b) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad;
+    const dLng = (b.lng - a.lng) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  /* 取点吸附：指针附近（约 44 屏幕像素）有人/设备就落到它的坐标上，
+     缩得很远时像素对应米数大，阈值同步放大，手感始终是「贴到那个头像上」 */
+  _snapPlacePoint(lat, lng) {
+    if (this._config?.snap_place === false) return { lat, lng, hit: null };
+    const zoom = Number(this._engine?.zoom) || 12;
+    const mpp = (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
+    if (!Number.isFinite(mpp) || mpp <= 0) return { lat, lng, hit: null };
+    const thresh = mpp * 44;
+    const g = this._listEntries();
+    let best = null;
+    for (const st of [...g.people, ...g.devices]) {
+      const a = st.attributes || {};
+      const la = Number(a.latitude), ln = Number(a.longitude);
+      if (!Number.isFinite(la) || !Number.isFinite(ln)) continue;
+      const d = this._haversine({ lat, lng }, { lat: la, lng: ln });
+      if (d <= thresh && (!best || d < best.d)) best = { d, lat: la, lng: ln, name: a.friendly_name || st.entity_id };
+    }
+    if (!best) return { lat, lng, hit: null };
+    return { lat: Number(best.lat.toFixed(6)), lng: Number(best.lng.toFixed(6)), hit: best.name };
+  }
+
+  /* 显示/清掉「已吸附到 X」的提示 */
+  _syncPlaceSnap(name) {
+    const el = this.shadowRoot.querySelector("[data-place-snap]");
+    if (!el) return;
+    el.textContent = name ? `已吸附到「${name}」的坐标` : "";
+    el.hidden = !name;
+  }
+
   _fmtPlaceDist(pt) {
     if (!pt || !Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) return "";
     const home = this._homeWgs84();
     if (!home || !Number.isFinite(home.lat) || !Number.isFinite(home.lng)) return "";
-    const R = 6371000;
-    const rad = Math.PI / 180;
-    const dLat = (pt.lat - home.lat) * rad;
-    const dLng = (pt.lng - home.lng) * rad;
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(home.lat * rad) * Math.cos(pt.lat * rad) * Math.sin(dLng / 2) ** 2;
-    const m = 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+    const m = this._haversine({ lat: home.lat, lng: home.lng }, pt);
     const dist = m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m / 10) * 10} m`;
     // 方位角（0=正北，顺时针）→ 八方向中文
+    const rad = Math.PI / 180;
+    const dLng = (pt.lng - home.lng) * rad;
     const y = Math.sin(dLng) * Math.cos(pt.lat * rad);
     const x = Math.cos(home.lat * rad) * Math.sin(pt.lat * rad) - Math.sin(home.lat * rad) * Math.cos(pt.lat * rad) * Math.cos(dLng);
     const deg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
@@ -2917,6 +2967,21 @@ class HaCnMapCard extends HTMLElement {
     const subEl = this.shadowRoot.querySelector("[data-det-sub]");
     if (!nameEl || !subEl) return;
     nameEl.textContent = st.attributes.friendly_name || this._detailEntity;
+    // zone 详情：谁正在这个区域里（人员/设备 state 直接等于 zone 实体 id）
+    const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
+    if (occEl2) {
+      if (this._detailEntity.startsWith("zone.")) {
+        const names = Object.values(this._hass?.states || {})
+          .filter((x) => x && x.state === this._detailEntity)
+          .map((x) => x.attributes?.friendly_name || x.entity_id);
+        occEl2.innerHTML = names.length
+          ? `当前在区域内：<b>${names.map((n) => escapeHtml(n)).join("、")}</b>`
+          : "当前区域里没有人";
+        occEl2.hidden = false;
+      } else {
+        occEl2.hidden = true;
+      }
+    }
     const rel = this._relTime(st.last_updated || st.last_changed);
     let state;
     if (this._detailEntity.startsWith("zone.")) {
@@ -3489,7 +3554,22 @@ class HaCnMapCard extends HTMLElement {
     const bat = Number(a.battery_level ?? a.battery);
     if (Number.isFinite(bat) && bat >= 0 && bat <= 100 && a.battery_level != null) return `电量 ${Math.round(bat)}%`;
     if (state === "not_home") {
-      const rel = this._relTime(st.last_updated || st.last_changed);
+      // zone 详情：谁正在这个区域里（人员/设备 state 直接等于 zone 实体 id）
+    const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
+    if (occEl2) {
+      if (this._detailEntity.startsWith("zone.")) {
+        const names = Object.values(this._hass?.states || {})
+          .filter((x) => x && x.state === this._detailEntity)
+          .map((x) => x.attributes?.friendly_name || x.entity_id);
+        occEl2.innerHTML = names.length
+          ? `当前在区域内：<b>${names.map((n) => escapeHtml(n)).join("、")}</b>`
+          : "当前区域里没有人";
+        occEl2.hidden = false;
+      } else {
+        occEl2.hidden = true;
+      }
+    }
+    const rel = this._relTime(st.last_updated || st.last_changed);
       return rel ? `离家 · ${rel}` : "离家";
     }
     return this._relTime(st.last_updated || st.last_changed);

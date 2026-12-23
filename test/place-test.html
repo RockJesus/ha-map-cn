@@ -287,6 +287,56 @@ try {
   await tick(20);
   ok($("[data-det-edit]").hidden === true, "人员/空详情不显示编辑按钮");
 
+
+  // --- v2.1.1：取点吸附到人/设备 ---
+  if (!el._picking) { $("[data-add-place]").click(); await tick(40); }
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 21, clientX: x, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 21, clientX: x, clientY: y, bubbles: true }));
+  await tick(80);
+  const baseDraft = { ...el._pickDraft };
+  states["person.c"] = { entity_id: "person.c", state: "home", attributes: { friendly_name: "小三", latitude: baseDraft.lat + 0.0005, longitude: baseDraft.lng + 0.0005 } };
+  el.hass = hass;
+  await tick(60);
+  const snapped = el._snapPlacePoint(baseDraft.lat, baseDraft.lng);
+  ok(snapped.hit === "小三" && Math.abs(snapped.lat - (baseDraft.lat + 0.0005)) < 1e-6, "附近有人时吸附到其坐标", `${snapped.hit} @ ${snapped.lat}`);
+  ok(el._snapPlacePoint(39.0, 116.0).hit === null, "远处不吸附");
+  el._config.snap_place = false;
+  ok(el._snapPlacePoint(baseDraft.lat, baseDraft.lng).hit === null, "snap_place=false 时关闭吸附");
+  delete el._config.snap_place;
+  // 拖动事件的坐标是底图坐标系；这里关掉偏移，直接以 WGS84 值喂给拖动处理，专测吸附逻辑
+  const shiftBak = el._basemapShift;
+  el._basemapShift = false;
+  el._engine.dispatchEvent(new CustomEvent("marker-drag", {
+    detail: { entityId: "__pick_draft__", lat: baseDraft.lat + 0.0007, lng: baseDraft.lng + 0.0007, phase: "move" },
+  }));
+  await tick(60);
+  ok(Math.abs(el._pickDraft.lat - (baseDraft.lat + 0.0005)) < 1e-6, "拖到人附近也吸附", `${el._pickDraft.lat}`);
+  el._basemapShift = shiftBak;
+  ok($("[data-place-snap]").hidden === false && /小三/.test($("[data-place-snap]").textContent), "表单提示已吸附到谁", $("[data-place-snap]").textContent);
+  $("[data-pick-cancel]").click();
+  await tick(60);
+  ok($("[data-place-snap]").hidden === true, "退出取点后吸附提示收起");
+
+  // --- v2.1.1：区域详情显示当前成员 ---
+  states["person.b"] = { entity_id: "person.b", state: "zone.company", attributes: { friendly_name: "小红", latitude: 39.91, longitude: 116.42 } };
+  states["zone.company"] = states["zone.company"] || { entity_id: "zone.company", state: "0", attributes: { friendly_name: "公司", latitude: 39.91, longitude: 116.42, radius: 200 } };
+  el.hass = hass;
+  await tick(60);
+  el._detailEntity = "zone.company";
+  el._renderDetailHeader();
+  await tick(30);
+  ok($("[data-det-occ-list]").hidden === false && /小红/.test($("[data-det-occ-list]").textContent), "区域详情列出当前成员", $("[data-det-occ-list]").textContent);
+  states["person.b"].state = "home";
+  el.hass = hass;
+  el._renderDetailHeader();
+  await tick(30);
+  ok(/没有人/.test($("[data-det-occ-list]").textContent), "区域空了显示「没有人」", $("[data-det-occ-list]").textContent);
+  el._detailEntity = "person.a";
+  el._renderDetailHeader();
+  await tick(20);
+  ok($("[data-det-occ-list]").hidden === true, "人员详情不显示区域成员条");
+  el._detailEntity = "";
+
   // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
   const twrap = document.createElement("div");
   twrap.style.cssText = "width:360px;height:300px;position:relative";
