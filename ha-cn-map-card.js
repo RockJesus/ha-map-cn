@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.6";
+var CARD_VERSION = "2.1.7";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1663,6 +1663,10 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     this._picking = false;
     this._pickDraft = null;
     this._geoCands = [];
+    this._geoTimer = null;
+    this._geoLastQ = "";
+    this._regeoCache = /* @__PURE__ */ new Map();
+    this._keyTipShown = false;
     this.addEventListener("keydown", this._onKeyBleed = (e) => {
       if (e.key === "Escape" && this.classList.contains("cmc-bleed")) {
         this._bleedUser = false;
@@ -2743,6 +2747,19 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
         }
         .cmc-geo-item i { font-style:normal; font-size:11.5px; color:var(--cmc-sub); }
         .cmc-geo-item[aria-current="true"] { border-color:var(--primary-color,#03a9f4); }
+        /* 未配置 Key 的一次性提示（可关闭，关闭后不再弹） */
+        .cmc-place-keytip {
+          display:flex; align-items:flex-start; gap:8px; font-size:12px; line-height:1.5;
+          padding:8px 10px; border-radius:10px; color:var(--cmc-text);
+          background:var(--cmc-fill); border:1px solid var(--cmc-divider);
+        }
+        .cmc-place-keytip[hidden] { display:none; }
+        .cmc-place-keytip span { flex:1; min-width:0; }
+        .cmc-place-keytip button {
+          flex:0 0 auto; padding:2px 8px; font:inherit; font-size:12px; cursor:pointer;
+          border-radius:6px; border:1px solid var(--cmc-divider);
+          background:transparent; color:var(--primary-color,#03a9f4);
+        }
         .cmc-place-snap { font-size:12px; color:var(--primary-color,#03a9f4); }
         .cmc-place-snap[hidden] { display:none; }
         /* 删除地点的确认条（详情页内联，不弹独立窗口） */
@@ -2840,6 +2857,10 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
             <label class="cmc-place-row"><span>地址</span><input data-place-addr type="text" placeholder="输入地址后回车或点「查」"></label>
             <label class="cmc-place-row"><span></span><button type="button" class="cmc-set-btn" data-place-geo>查地址坐标</button></label>
             <div class="cmc-geo-list" data-place-geo-list hidden></div>
+            <div class="cmc-place-keytip" data-place-keytip hidden>
+              <span>还没填高德「Web 服务」Key：地图设置 → 取点。填好后可直接敲地址回车，或长按地图反查。</span>
+              <button type="button" data-place-keytip-x>知道了</button>
+            </div>
             <label class="cmc-place-row"><span>坐标</span><input data-place-ll type="text" inputmode="decimal" placeholder="lat,lng 可直接粘贴"></label>
             <label class="cmc-place-row"><span>半径</span><input data-place-radius type="number" min="20" max="100000" step="10" value="100"><i>米</i></label>
             <label class="cmc-place-check"><input data-place-home type="checkbox"><span>设为家位置</span><i>只移动「我的家」，不新建区域</i></label>
@@ -3405,7 +3426,24 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     addrEl?.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault();
+      e.stopPropagation();
       this._geocodeAddress(addrEl.value);
+    });
+    addrEl?.addEventListener("input", () => {
+      clearTimeout(this._geoTimer);
+      const v = String(addrEl.value || "").trim();
+      if (v.length < 4) return;
+      this._geoTimer = setTimeout(() => {
+        if (v === this._geoLastQ) return;
+        this._geoLastQ = v;
+        this._geocodeAddress(v, { silent: true, auto: true });
+      }, 400);
+    });
+    this.shadowRoot.querySelector("[data-place-keytip-x]")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const tip = this.shadowRoot.querySelector("[data-place-keytip]");
+      if (tip) tip.hidden = true;
     });
     const llEl = this.shadowRoot.querySelector("[data-place-ll]");
     llEl?.addEventListener("change", () => {
@@ -3414,6 +3452,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     llEl?.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault();
+      e.stopPropagation();
       if (this._applyPlaceLL(llEl.value)) llEl.blur();
     });
     this.shadowRoot.querySelector("[data-place-radius]")?.addEventListener("change", () => {
@@ -3770,7 +3809,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     }
     const key = String(this._config?.amap_web_key || "").trim();
     if (!key) {
-      this._setPlaceErr("还没填高德 Web 服务 Key：地图设置 → 取点 → 高德 Web 服务 Key");
+      this._noKeyTip();
       return false;
     }
     const btn = this.shadowRoot.querySelector("[data-place-geo]");
@@ -3809,8 +3848,12 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       this._geoCands = list;
       this._renderGeoCands(list);
       this._setPlaceErr("");
-      this._applyGeoPoint(list[0], { fly: list.length === 1, fillName: list.length === 1 });
-      if (list.length > 1) this._toast(`查到 ${list.length} 个结果，点下面任意一条定位`, 3e3);
+      if (list.length === 1) {
+        this._applyGeoPoint(list[0], { fly: true, fillName: true });
+      } else if (!opts.auto) {
+        this._applyGeoPoint(list[0], { fly: false, fillName: false, fillAddr: false });
+      }
+      if (list.length > 1 && !opts.auto) this._toast(`查到 ${list.length} 个结果，点下面任意一条定位`, 3e3);
       return true;
     } catch (err) {
       console.warn("[ha-map-cn] geocode failed:", err);
@@ -3822,6 +3865,17 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
         btn.textContent = "查地址坐标";
       }
     }
+  }
+  /* 没配 Key：第一次弹可关闭气泡，之后只留一行小字，不再重复打扰 */
+  _noKeyTip() {
+    const tip = this.shadowRoot.querySelector("[data-place-keytip]");
+    if (!this._keyTipShown) {
+      this._keyTipShown = true;
+      if (tip) tip.hidden = false;
+      this._setPlaceErr("");
+      return;
+    }
+    this._setPlaceErr("还没填高德 Web 服务 Key（地图设置 → 取点）");
   }
   /* 把一条查询结果落到草稿上：写坐标/距家/视野，名称空着才回填，不覆盖用户已经打的字 */
   _applyGeoPoint(item, opts = {}) {
@@ -3861,7 +3915,12 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       const main = document.createElement("span");
       main.textContent = it.name || `${it.lat}, ${it.lng}`;
       const sub = document.createElement("i");
-      sub.textContent = [it.level ? `精度：${it.level}` : "", `${it.lat}, ${it.lng}`].filter(Boolean).join(" · ");
+      const dist = this._fmtPlaceDist(it);
+      sub.textContent = [
+        dist,
+        it.level ? `精度：${it.level}` : "",
+        `${it.lat}, ${it.lng}`
+      ].filter(Boolean).join(" · ");
       btn.append(main, sub);
       btn.addEventListener("click", () => {
         const idx = Number(btn.dataset.geoCand) || 0;
@@ -3883,12 +3942,27 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const addr = await this._reverseGeocode(p.lat, p.lng, { replaceName: !typed });
     if (addr) this._toast(`已反查地址：${addr.slice(0, 24)}`, 3e3);
   }
+  /* 把反查结果写进表单：名称空着（或明确要求替换）才写，地址行总是补全 */
+  _fillPlaceAddr(rec, opts = {}) {
+    if (!rec) return;
+    const nm = this.shadowRoot.querySelector("[data-place-name]");
+    const blank = !String(nm?.value || "").trim();
+    if (nm && (blank || opts.replaceName) && (rec.poi || rec.addr)) nm.value = String(rec.poi || rec.addr).slice(0, 50);
+    const ad = this.shadowRoot.querySelector("[data-place-addr]");
+    if (ad && rec.addr && opts.keepAddr !== true) ad.value = String(rec.addr).slice(0, 120);
+  }
   /* 坐标 → 地址：高德逆地理编码，只做「顺带补个名字」，失败不打扰用户 */
   async _reverseGeocode(lat, lng, opts = {}) {
     const key = String(this._config?.amap_web_key || "").trim();
     if (!key) {
-      this._setPlaceErr("反查地址需要高德 Web 服务 Key：地图设置 → 取点");
+      this._noKeyTip();
       return "";
+    }
+    const ck = `${Number(lat).toFixed(3)},${Number(lng).toFixed(3)}`;
+    const hit = this._regeoCache?.get(ck);
+    if (hit && Date.now() - hit.t < 5 * 60 * 1e3) {
+      this._fillPlaceAddr(hit, opts);
+      return hit.addr || hit.poi || "";
     }
     try {
       let gLat = lat, gLng = lng;
@@ -3904,15 +3978,17 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       const rg = data.regeocode || {};
       const full = String(rg.formatted_address || "").trim();
       const poi = String(rg?.pois?.[0]?.name || "").trim();
-      const nm = this.shadowRoot.querySelector("[data-place-name]");
-      const blank = !String(nm?.value || "").trim();
-      if (nm && (blank || opts.replaceName) && (poi || full)) nm.value = String(poi || full).slice(0, 50);
-      const ad = this.shadowRoot.querySelector("[data-place-addr]");
-      if (ad && full) ad.value = full.slice(0, 120);
+      const rec = { addr: full.slice(0, 120), poi: poi.slice(0, 50), t: Date.now() };
+      this._regeoCache?.set(ck, rec);
+      if (this._regeoCache && this._regeoCache.size > 60) {
+        const first = this._regeoCache.keys().next().value;
+        this._regeoCache.delete(first);
+      }
+      this._fillPlaceAddr(rec, opts);
       this._renderGeoCands([]);
       this._setPlaceErr("");
       Promise.resolve().then(() => this._update());
-      return full || poi;
+      return rec.addr || rec.poi;
     } catch (err) {
       console.warn("[ha-map-cn] regeo failed:", err);
       this._setPlaceErr(`反查地址失败：${err?.message || err}`);
@@ -5945,4 +6021,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.6 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.7 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

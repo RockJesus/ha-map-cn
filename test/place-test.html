@@ -485,12 +485,20 @@ try {
   ok($("[data-place-name]").value.length > 0, "名称空着时用地址回填", $("[data-place-name]").value);
   ok($("[data-place-coord]").textContent.includes("40.84"), "坐标行同步", $("[data-place-coord]").textContent);
 
-  // 无 Key 时给明确提示
+  // 无 Key：第一次弹可关闭气泡，之后不再弹
   const keyBak = el._config.amap_web_key;
   delete el._config.amap_web_key;
+  el._keyTipShown = false;
+  $("[data-place-keytip]").hidden = true;
   await el._geocodeAddress("随便一条路");
   await tick(30);
-  ok(/高德 Web 服务 Key/.test($("[data-place-err]").textContent), "没填 Key 时提示去设置里填", $("[data-place-err]").textContent);
+  ok($("[data-place-keytip]").hidden === false && /Web 服务/.test($("[data-place-keytip]").textContent), "没填 Key 时弹一次性气泡");
+  $("[data-place-keytip-x]").click();
+  await tick(30);
+  ok($("[data-place-keytip]").hidden === true, "气泡可关闭");
+  await el._geocodeAddress("再查一次");
+  await tick(30);
+  ok($("[data-place-keytip]").hidden === true && /高德 Web 服务 Key/.test($("[data-place-err]").textContent), "第二次只在错误行留一句", $("[data-place-err]").textContent);
   el._config.amap_web_key = "test-key";
   // 接口报错时把 info 透出来
   window.fetch = async () => ({ status: 200, json: async () => ({ status: "0", info: "INVALID_USER_KEY" }) });
@@ -579,6 +587,67 @@ try {
   ok(pickN === 1 && lpN === 1, "短按照常落点", `pick=${pickN} lp=${lpN}`);
   el._engine.onPlaceLongPress = lpBak; el._engine.onPlacePick = pickBak;
 
+  // --- v2.1.7：边打边查（400ms 防抖） ---
+  if (!el._picking) { $("[data-add-place]").click(); await tick(50); }
+  el._config.amap_web_key = "test-key";
+  window.fetch = async () => ({
+    status: 200,
+    json: async () => ({ status: "1", info: "OK", geocodes: [{ formatted_address: "内蒙古自治区呼和浩特市新城区自动路 5 号", location: "111.690000,40.845000", level: "门牌号" }] }),
+  });
+  el._pickDraft = null;
+  $("[data-place-name]").value = "";
+  $("[data-place-addr]").value = "自动路";
+  $("[data-place-addr]").dispatchEvent(new Event("input", { bubbles: true }));
+  await tick(200);
+  ok(el._pickDraft === null, "4 个字以内不查（防抖未触发）");
+  $("[data-place-addr]").value = "呼和浩特自动路5号";
+  $("[data-place-addr]").dispatchEvent(new Event("input", { bubbles: true }));
+  await tick(700);
+  ok(!!el._pickDraft && Math.abs(el._pickDraft.lng - 111.69) < 0.01, "停手 400ms 自动查到并落点", el._pickDraft ? `${el._pickDraft.lat},${el._pickDraft.lng}` : "(空)");
+
+  // 候选副标题带距家距离
+  window.fetch = async () => ({
+    status: 200,
+    json: async () => ({ status: "1", info: "OK", geocodes: [
+      { formatted_address: "甲路 1 号", location: "111.690000,40.845000", level: "门牌号" },
+      { formatted_address: "乙路 9 号", location: "111.700000,40.850000", level: "兴趣点" },
+    ] }),
+  });
+  await el._geocodeAddress("新城区的路");
+  await tick(120);
+  ok(/距家|就在家附近/.test($("[data-place-geo-list]").children[0].textContent), "候选里带距家距离/方位", $("[data-place-geo-list]").children[0].textContent);
+
+  // 反查缓存：同一坐标连查两次只打一次接口
+  let regeoN = 0;
+  window.fetch = async (u) => {
+    if (String(u).includes("/geocode/regeo")) {
+      regeoN++;
+      return { status: 200, json: async () => ({ status: "1", info: "OK", regeocode: { formatted_address: "缓存路 1 号", pois: [{ name: "缓存小店" }] } }) };
+    }
+    return { status: 200, json: async () => ({ status: "1", info: "OK", geocodes: [] }) };
+  };
+  el._regeoCache.clear();
+  const llc = el._engine.latLngAt(280, 200);
+  await el._reverseGeocode(llc.lat, llc.lng);
+  await tick(60);
+  await el._reverseGeocode(llc.lat, llc.lng);
+  await tick(60);
+  ok(regeoN === 1, "同一坐标 5 分钟内走缓存", `fetch=${regeoN}`);
+  ok($("[data-place-addr]").value === "缓存路 1 号", "缓存结果照常填进地址行", $("[data-place-addr]").value);
+
+  // 地址输入回车不会连带创建区域（曾冒泡到 [data-place] 的 Enter=创建）
+  const createBak = el._createZone;
+  let createN = 0;
+  el._createZone = () => { createN++; };
+  $("[data-place-addr]").value = "新城区的路";
+  window.fetch = async () => ({ status: 200, json: async () => ({ status: "1", info: "OK", geocodes: [] }) });
+  $("[data-place-addr]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await tick(80);
+  ok(createN === 0, "地址回车只查地址、不创建区域", `create=${createN}`);
+  el._createZone = createBak;
+  $("[data-pick-cancel]").click();
+  await tick(60);
+
   // --- v2.1.5：删除确认条列出引用的自动化名 ---
   states["zone.company"] = states["zone.company"] || { entity_id: "zone.company", state: "0", attributes: { friendly_name: "公司", latitude: 39.91, longitude: 116.42, radius: 200 } };
   el.hass = hass;
@@ -617,14 +686,16 @@ try {
   // 密度判定逻辑：先摘掉 ResizeObserver，再用伪造的 clientHeight 覆盖真实布局，
   // 否则真实布局的回调可能在断言前后把 class 改回去（曾出现过偶发失败）
   try { ta._ro?.disconnect?.(); } catch {}
-  Object.defineProperty(tcard, "clientHeight", { configurable: true, value: 300 });
+  // 重新取一次节点：卡片可能在这之前刚重建过 DOM，定义在旧节点上的 clientHeight 会被忽略
+  const tcard2 = ta.shadowRoot.querySelector(".cmc-card");
+  Object.defineProperty(tcard2, "clientHeight", { configurable: true, value: 300 });
   // 同步连算几次并立即断言：中间不 await，避免挂起的 rAF/RO 回调在断言前用真实高度把 class 改回去
   ta._syncCtrlDensity();
   ta._syncCtrlDensity();
-  ok(tcard.classList.contains("is-short") && tcard.classList.contains("is-tiny"), "300px 高判定为 is-short + is-tiny");
+  ok(tcard2.classList.contains("is-short") && tcard2.classList.contains("is-tiny"), "300px 高判定为 is-short + is-tiny", `${tcard2.clientHeight}`);
   ta._syncCtrlDensity();
-  ok(getComputedStyle(tcard.querySelector("[data-lock]")).display === "none", "极矮时「锁定家位置」隐藏");
-  delete tcard.clientHeight;
+  ok(getComputedStyle(tcard2.querySelector("[data-lock]")).display === "none", "极矮时「锁定家位置」隐藏");
+  delete tcard2.clientHeight;
   ok(!!tcard.querySelector("[data-add-place]"), "矮卡片里也有「添加地点」按钮");
 } catch (e) {
   lines.push(`FAIL 运行异常 :: ${e && e.stack ? e.stack : e}`);
