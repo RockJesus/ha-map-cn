@@ -153,6 +153,71 @@ try {
   await tick(80);
   ok(el._engine.zoom === z0, "取点模式连点不放大（避免落点错位）", `zoom ${z0} -> ${el._engine.zoom}`);
 
+
+  // --- v2.0.9：预览针长按拖动 ---
+  if (!el._picking) { $("[data-add-place]").click(); await tick(40); }
+  ok(el._picking === true, "进入取点模式（拖动用例前置）");
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 7, clientX: x, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, clientX: x, clientY: y, bubbles: true }));
+  await tick(60);
+  ok(!!draftMarker() && draftMarker().draggable === true, "预览针标记为可拖动");
+  const beforeDrag = { ...(el._pickDraft || {}) };
+  el._engine.dispatchEvent(new CustomEvent("marker-drag", {
+    detail: { entityId: "__pick_draft__", lat: el._pickDraft.lat + 0.01, lng: el._pickDraft.lng + 0.01, phase: "move" },
+  }));
+  await tick(40);
+  ok(el._pickDraft && Math.abs(el._pickDraft.lat - beforeDrag.lat) > 1e-4, "拖动预览针改变草稿坐标",
+    `${beforeDrag.lat} -> ${el._pickDraft && el._pickDraft.lat}`);
+  ok($("[data-place-coord]").textContent.includes(String(el._pickDraft.lat)), "拖针后坐标回显同步", $("[data-place-coord]").textContent);
+  el._engine.dispatchEvent(new CustomEvent("marker-drag", { detail: { entityId: "__pick_draft__", lat: el._pickDraft.lat, lng: el._pickDraft.lng, phase: "end" } }));
+  await tick(80);
+  const draggedCirc = (el._engine._accCircles || []).find((c) => c.entityId === "__pick_draft__");
+  const draggedCirc2 = (el._engine._accCircles || []).find((c) => c.entityId === "__pick_draft__");
+  const dm2 = draftMarker();
+  ok(!!draggedCirc2 && !!dm2 && Math.abs(draggedCirc2.lat - dm2.lat) < 1e-6 && Math.abs(draggedCirc2.lng - dm2.lng) < 1e-6,
+    "松手后预览半径圈与针同心（底图坐标系一致）", draggedCirc2 ? `circ=${draggedCirc2.lat},${draggedCirc2.lng} pin=${dm2 && dm2.lat},${dm2 && dm2.lng}` : "(无圈)");
+  ok(!!draggedCirc2 && Math.abs(draggedCirc2.lat - 39.918778) > 1e-3, "半径圈确实跟着挪了位置");
+  ok(el._engine._homeLocked === true && el._picking === true, "锁定家位置时预览针依然可拖");
+
+  // --- v2.0.9：距家方位距离 ---
+  const distTxt = $("[data-place-dist]").textContent;
+  ok($("[data-place-dist]").hidden === false && /距家|就在家附近/.test(distTxt), "表单显示距家距离与方位", distTxt);
+  const farPt = el._fmtPlaceDist({ lat: 39.9042, lng: 116.4074 + 0.01 });
+  ok(/^距家 [\d.]+ (km|m) · 东$/.test(farPt), "正东 0.01° 判为「东」", farPt);
+  ok(el._fmtPlaceDist({ lat: 39.9042, lng: 116.4074 }) === "就在家附近", "家坐标判为「就在家附近」", el._fmtPlaceDist({ lat: 39.9042, lng: 116.4074 }));
+  ok(el._fmtPlaceDist(null) === "", "无坐标不显示距离");
+  $("[data-pick-cancel]").click();
+  await tick(60);
+
+  // --- v2.0.9：详情页删地点 ---
+  states["zone.company"] = { entity_id: "zone.company", state: "0", attributes: { friendly_name: "公司", latitude: 39.91, longitude: 116.42, radius: 200, icon: "mdi:office-building" } };
+  el.hass = hass;
+  await tick(80);
+  el._detailEntity = "zone.company";
+  el._panelView = "detail";
+  el._renderDetailHeader();
+  await tick(20);
+  ok($("[data-det-del]").hidden === false && getComputedStyle($("[data-det-del]")).display !== "none", "非家区域详情显示删除按钮");
+  $("[data-det-del]").click();
+  await tick(20);
+  ok($("[data-det-delbar]").hidden === false && $("[data-det-delname]").textContent === "公司", "删除前先弹内联确认条");
+  ok(!rec.some((m) => m.type === "zone/delete"), "点删除图标不会立即发请求");
+  $("[data-det-del-yes]").click();
+  await tick(120);
+  const delReq = rec.filter((m) => m.type === "zone/delete").pop();
+  ok(!!delReq && delReq.zone_id === "company", "确认后按裸 slug 调 zone/delete", delReq ? delReq.zone_id : "(无)");
+  ok(el._detailEntity === "", "删除后退出详情");
+  ok($("[data-det-delbar]").hidden === true, "删除后确认条收起");
+  el._detailEntity = "zone.home";
+  el._renderDetailHeader();
+  await tick(20);
+  ok($("[data-det-del]").hidden === true && getComputedStyle($("[data-det-del]")).display === "none", "zone.home 不显示删除按钮（hidden 真的生效）");
+  el._detailEntity = "person.a";
+  el._renderDetailHeader();
+  await tick(20);
+  ok($("[data-det-del]").hidden === true, "人员详情不显示删除按钮");
+  el._detailEntity = "";
+
   // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
   const twrap = document.createElement("div");
   twrap.style.cssText = "width:360px;height:300px;position:relative";

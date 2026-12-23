@@ -977,7 +977,7 @@ class CnTileEngine extends EventTarget {
       window.addEventListener("pointerup", end);
       window.addEventListener("pointercancel", end);
       armTimer = setTimeout(() => {
-        if (this._homeLocked) return;
+        if (this._homeLocked && m.entityId === "zone.home") return; // 取点预览针不受「锁定家」影响
         armed = true;
         this._dragMarker = m.entityId;
         this._dragMoved = false;
