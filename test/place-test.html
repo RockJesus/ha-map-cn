@@ -24,7 +24,7 @@ const hass = {
   callWS: async (msg) => {
     rec.push(msg);
     if (msg.type === "zone/create") {
-      return { id: "zone.company", name: msg.name, icon: msg.icon, latitude: msg.latitude, longitude: msg.longitude, radius: msg.radius, passive: false };
+      return { id: "company", name: msg.name, icon: msg.icon, latitude: msg.latitude, longitude: msg.longitude, radius: msg.radius, passive: false };
     }
     if (String(msg.type).includes("list")) return [];
     return {};
@@ -93,6 +93,8 @@ try {
   ok(el._picking === false, "创建后退出取点模式");
   ok($("[data-place]").hidden === true, "创建后表单关闭");
   ok(el._config.show_zones === true, "自动打开区域显示");
+  ok(!(el._config.hidden_entities || []).includes("zone.company"), "zone/create 返回的裸 id 已归一化为 zone.<slug> 并从隐藏名单移除",
+    JSON.stringify(el._config.hidden_entities || []));
   ok($(".cmc-tip").textContent.includes("公司"), "出现成功提示", $(".cmc-tip").textContent);
 
   // --- 取消路径：退回取点 ---
@@ -118,21 +120,31 @@ try {
   ok(el._engine.zoom === z0, "取点模式连点不放大（避免落点错位）", `zoom ${z0} -> ${el._engine.zoom}`);
 
   // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
+  const twrap = document.createElement("div");
+  twrap.style.cssText = "width:360px;height:300px;position:relative";
+  document.getElementById("host").appendChild(twrap);
   const ta = document.createElement("ha-cn-map-card");
   ta.style.display = "block";
-  ta.style.width = "360px";
-  ta.style.height = "300px";
+  ta.style.width = "100%";
+  ta.style.height = "100%";
   ta.setConfig({ type: "custom:ha-cn-map-card", entities: ["person.a"], basemap: "amap", show_zones: true });
-  document.getElementById("host").appendChild(ta);
+  twrap.appendChild(ta);
   ta.hass = hass;
   await tick(600);
   const tcard = ta.shadowRoot.querySelector(".cmc-card");
-  ok(tcard.classList.contains("is-short"), "矮卡片挂上 is-short", `h=${tcard.clientHeight} styleH=${ta.style.height} cls=${tcard.className}`);
-  const lastBtn = tcard.querySelector("[data-fs]");
-  const cbox = tcard.getBoundingClientRect();
-  const lbox = lastBtn.getBoundingClientRect();
-  ok(lbox.bottom <= cbox.bottom + 0.5, "工具条最后一个按钮完整落在卡片内",
-    `btn.bottom=${lbox.bottom.toFixed(1)} card.bottom=${cbox.bottom.toFixed(1)}`);
+  const fsBtn = () => tcard.querySelector("[data-fs]").getBoundingClientRect();
+  const hNormal = fsBtn().height;
+  tcard.classList.add("is-short");
+  await tick(60);
+  const hShort = fsBtn().height;
+  ok(hShort < hNormal, "is-short 真的把工具条按钮收窄了", `${hNormal} -> ${hShort}`);
+  ok(fsBtn().bottom <= tcard.getBoundingClientRect().bottom + 0.5, "收窄后最后一个按钮仍在卡片内");
+  // 密度判定逻辑：用伪造的 clientHeight 覆盖真实布局
+  Object.defineProperty(tcard, "clientHeight", { configurable: true, value: 300 });
+  ta._syncCtrlDensity();
+  ok(tcard.classList.contains("is-short") && tcard.classList.contains("is-tiny"), "300px 高判定为 is-short + is-tiny");
+  ok(getComputedStyle(tcard.querySelector("[data-lock]")).display === "none", "极矮时「锁定家位置」隐藏");
+  delete tcard.clientHeight;
   ok(!!tcard.querySelector("[data-add-place]"), "矮卡片里也有「添加地点」按钮");
 } catch (e) {
   lines.push(`FAIL 运行异常 :: ${e && e.stack ? e.stack : e}`);

@@ -2046,7 +2046,10 @@ class HaCnMapCard extends HTMLElement {
       const payload = { type: "zone/create", name, latitude: d.lat, longitude: d.lng, radius, passive: false };
       if (icon) payload.icon = icon;
       const zone = await this._hass.callWS(payload);
-      const zid = zone?.id || zone?.entity_id || "";
+      // zone/create 返回的 id 是裸 slug（如 "qia_pian_ce_shi_di_dian"），状态机里的实体是
+      // "zone.<slug>"；隐藏名单用的是 entity_id，必须按 zone. 前缀归一化，否则删不掉旧隐藏项
+      const bare = String(zone?.id || zone?.entity_id || "");
+      const zid = !bare ? "" : bare.startsWith("zone.") ? bare : `zone.${bare}`;
       // 新建的区域默认就要看得见：打开区域开关，并从隐藏名单里拿掉
       const cfg = { ...this._config, show_zones: true };
       const hidden = new Set(cfg.hidden_entities || []);

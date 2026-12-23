@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.0.6";
+var CARD_VERSION = "2.0.7";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -3523,7 +3523,8 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       const payload = { type: "zone/create", name, latitude: d.lat, longitude: d.lng, radius, passive: false };
       if (icon) payload.icon = icon;
       const zone = await this._hass.callWS(payload);
-      const zid = zone?.id || zone?.entity_id || "";
+      const bare = String(zone?.id || zone?.entity_id || "");
+      const zid = !bare ? "" : bare.startsWith("zone.") ? bare : `zone.${bare}`;
       const cfg = { ...this._config, show_zones: true };
       const hidden = new Set(cfg.hidden_entities || []);
       if (zid) hidden.delete(zid);
@@ -5138,4 +5139,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.0.6 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.0.7 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
