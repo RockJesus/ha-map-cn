@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.2";
+var CARD_VERSION = "2.1.3";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1606,6 +1606,7 @@ var EDIT_VIEW_TAGS = /* @__PURE__ */ new Set([
 var DRAFT_ID = "__pick_draft__";
 var DRAFT_COLOR = "#ff9800";
 var SNAP_COLOR = "#00a86b";
+var SNAP_HL_ID = "__pick_snap_hl__";
 var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   static getStubConfig() {
     return { show_all: true, show_zones: true, show_zone_radius: true };
@@ -2927,6 +2928,14 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
               </label>
 
               <div class="cmc-set-sec">
+                <div class="cmc-set-sec-h">取点</div>
+                <label class="chk"><span>吸附到人/设备</span><input type="checkbox" data-d="snap_place"></label>
+                <label>吸附半径（像素，10–120）
+                  <input type="number" min="10" max="120" step="1" data-d="snap_px" placeholder="44">
+                </label>
+              </div>
+
+              <div class="cmc-set-sec">
                 <div class="cmc-set-sec-h">家的区域</div>
                 <label class="chk"><span>显示区域（家）</span><input type="checkbox" data-d="show_zones"></label>
                 <label class="chk"><span>区域半径圈</span><input type="checkbox" data-d="show_zone_radius"></label>
@@ -3854,8 +3863,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const c = this._config;
     d.querySelectorAll("[data-d]").forEach((el) => {
       const k = el.dataset.d;
-      if (el.type === "checkbox") el.checked = c[k] === void 0 ? ["show_cluster", "show_labels", "show_status", "show_accuracy", "show_zone_radius", "show_zones", "show_all", "respect_hidden", "show_scale"].includes(k) : !!c[k];
+      if (el.type === "checkbox") el.checked = c[k] === void 0 ? ["show_cluster", "show_labels", "show_status", "show_accuracy", "show_zone_radius", "show_zones", "show_all", "respect_hidden", "show_scale", "snap_place"].includes(k) : !!c[k];
       else if (k === "hours_to_show") el.value = String(Number(c[k]) || 0);
+      else if (k === "snap_px") el.value = c[k] == null ? "" : String(Number(c[k]) || "");
       else if (k === "theme_mode") el.value = c[k] || "auto";
       else if (k === "label_mode") el.value = c[k] || "name";
       else el.value = c[k] === void 0 ? "" : c[k];
@@ -4112,7 +4122,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       cfg[k] = v;
     } else if (k === "hours_to_show") {
       cfg[k] = Number(v) || 0;
-    } else if (["home_lat", "home_lng", "home_radius"].includes(k)) {
+    } else if (["home_lat", "home_lng", "home_radius", "snap_px"].includes(k)) {
       if (v === "" || v == null) delete cfg[k];
       else cfg[k] = Number(v);
     } else if (v === "") {
@@ -4875,6 +4885,21 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
         strokeOpacity: snappedName ? 0.85 : 0.6,
         strokeWidth: 2
       });
+      if (snappedName) {
+        const z = Number(this._engine?.zoom) || 12;
+        const mpp = 156543.03392 * Math.cos(dLat * Math.PI / 180) / 2 ** z;
+        zoneCircles.push({
+          entityId: SNAP_HL_ID,
+          lat: dLat,
+          lng: dLng,
+          radius: Math.max(15, Math.round(mpp * 22)),
+          color: SNAP_COLOR,
+          dashed: false,
+          fillOpacity: 0.1,
+          strokeOpacity: 0.95,
+          strokeWidth: 2
+        });
+      }
     }
     this._lastMarkers = markers;
     this._engine.setMarkers(markers, { cluster: cfg.show_cluster !== false });
@@ -5621,4 +5646,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.2 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.3 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

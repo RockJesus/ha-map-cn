@@ -32,7 +32,8 @@ const EDIT_VIEW_TAGS = new Set([
 // 取点模式的临时预览标记（未创建前的橙色虚线针），不是实体，别和真实 entityId 撞
 const DRAFT_ID = "__pick_draft__";
 const DRAFT_COLOR = "#ff9800";
-const SNAP_COLOR = "#00a86b";   // 吸附到人/设备时的预览针配色（区别于自由落点）
+const SNAP_COLOR = "#00a86b";
+const SNAP_HL_ID = "__pick_snap_hl__";   // 吸附目标的高亮环（只在吸附时画）   // 吸附到人/设备时的预览针配色（区别于自由落点）
 class HaCnMapCard extends HTMLElement {
   static getStubConfig() {
     return { show_all: true, show_zones: true, show_zone_radius: true };
@@ -1407,6 +1408,14 @@ class HaCnMapCard extends HTMLElement {
               </label>
 
               <div class="cmc-set-sec">
+                <div class="cmc-set-sec-h">取点</div>
+                <label class="chk"><span>吸附到人/设备</span><input type="checkbox" data-d="snap_place"></label>
+                <label>吸附半径（像素，10–120）
+                  <input type="number" min="10" max="120" step="1" data-d="snap_px" placeholder="44">
+                </label>
+              </div>
+
+              <div class="cmc-set-sec">
                 <div class="cmc-set-sec-h">家的区域</div>
                 <label class="chk"><span>显示区域（家）</span><input type="checkbox" data-d="show_zones"></label>
                 <label class="chk"><span>区域半径圈</span><input type="checkbox" data-d="show_zone_radius"></label>
@@ -2380,8 +2389,9 @@ class HaCnMapCard extends HTMLElement {
     d.querySelectorAll("[data-d]").forEach((el) => {
       const k = el.dataset.d;
       // 默认开启的开关：值缺省时按 true 显示
-      if (el.type === "checkbox") el.checked = c[k] === undefined ? ["show_cluster", "show_labels", "show_status", "show_accuracy", "show_zone_radius", "show_zones", "show_all", "respect_hidden", "show_scale"].includes(k) : !!c[k];
+      if (el.type === "checkbox") el.checked = c[k] === undefined ? ["show_cluster", "show_labels", "show_status", "show_accuracy", "show_zone_radius", "show_zones", "show_all", "respect_hidden", "show_scale", "snap_place"].includes(k) : !!c[k];
       else if (k === "hours_to_show") el.value = String(Number(c[k]) || 0);
+      else if (k === "snap_px") el.value = c[k] == null ? "" : String(Number(c[k]) || "");
       else if (k === "theme_mode") el.value = c[k] || "auto";
       else if (k === "label_mode") el.value = c[k] || "name";
       else el.value = c[k] === undefined ? "" : c[k];
@@ -2632,7 +2642,7 @@ class HaCnMapCard extends HTMLElement {
       cfg[k] = v;               // false 也是有效状态，不能当"未设置"删掉
     } else if (k === "hours_to_show") {
       cfg[k] = Number(v) || 0;
-    } else if (["home_lat", "home_lng", "home_radius"].includes(k)) {
+    } else if (["home_lat", "home_lng", "home_radius", "snap_px"].includes(k)) {
       if (v === "" || v == null) delete cfg[k];
       else cfg[k] = Number(v);
     } else if (v === "") {
@@ -3398,6 +3408,15 @@ class HaCnMapCard extends HTMLElement {
         entityId: DRAFT_ID, lat: dLat, lng: dLng, radius: dRadius,
         color: draftColor, dashed: !snappedName, fillOpacity: snappedName ? 0.16 : 0.1, strokeOpacity: snappedName ? 0.85 : 0.6, strokeWidth: 2,
       });
+      if (snappedName) {
+        // 吸附目标上加一圈「聚光」环，人多时也能一眼看出吸到了谁
+        const z = Number(this._engine?.zoom) || 12;
+        const mpp = (156543.03392 * Math.cos((dLat * Math.PI) / 180)) / 2 ** z;
+        zoneCircles.push({
+          entityId: SNAP_HL_ID, lat: dLat, lng: dLng, radius: Math.max(15, Math.round(mpp * 22)),
+          color: SNAP_COLOR, dashed: false, fillOpacity: 0.1, strokeOpacity: 0.95, strokeWidth: 2,
+        });
+      }
     }
 
     this._lastMarkers = markers; // 聚焦缩放要用显示坐标（已按底图纠偏）算最近标记
