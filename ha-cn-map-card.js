@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.1";
+var CARD_VERSION = "2.1.2";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1605,6 +1605,7 @@ var EDIT_VIEW_TAGS = /* @__PURE__ */ new Set([
 ]);
 var DRAFT_ID = "__pick_draft__";
 var DRAFT_COLOR = "#ff9800";
+var SNAP_COLOR = "#00a86b";
 var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   static getStubConfig() {
     return { show_all: true, show_zones: true, show_zone_radius: true };
@@ -3664,6 +3665,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       return false;
     }
     this._pickDraft = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    this._syncPlaceSnap(null);
     this._setPlaceErr("");
     const coord = this.shadowRoot.querySelector("[data-place-coord]");
     if (coord) coord.textContent = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
@@ -3699,7 +3701,8 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const zoom = Number(this._engine?.zoom) || 12;
     const mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / 2 ** zoom;
     if (!Number.isFinite(mpp) || mpp <= 0) return { lat, lng, hit: null };
-    const thresh = mpp * 44;
+    const px = Math.min(120, Math.max(10, Number(this._config?.snap_px) || 44));
+    const thresh = mpp * px;
     const g = this._listEntries();
     let best = null;
     for (const st of [...g.people, ...g.devices]) {
@@ -3714,6 +3717,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   }
   /* 显示/清掉「已吸附到 X」的提示 */
   _syncPlaceSnap(name) {
+    this._pickSnapName = name || "";
     const el = this.shadowRoot.querySelector("[data-place-snap]");
     if (!el) return;
     el.textContent = name ? `已吸附到「${name}」的坐标` : "";
@@ -4846,27 +4850,29 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       const radEl = this.shadowRoot.querySelector("[data-place-radius]");
       const dName = String(nameEl?.value || "").trim() || "新地点";
       const dRadius = Math.min(1e5, Math.max(20, Math.round(Number(radEl?.value)) || 100));
+      const snappedName = this._pickSnapName || "";
+      const draftColor = snappedName ? SNAP_COLOR : DRAFT_COLOR;
       markers.push({
         lat: dLat,
         lng: dLng,
         entityId: DRAFT_ID,
         short: dName,
-        label: cfg.show_labels === false ? "" : dName,
+        label: cfg.show_labels === false ? "" : snappedName ? `${dName} · 已吸附` : dName,
         clusterable: false,
         draggable: true,
         // 长按可拖动微调位置（engine 侧 180ms arm）
-        icon: "mdi:map-marker-plus",
-        color: DRAFT_COLOR
+        icon: snappedName ? "mdi:map-marker-check" : "mdi:map-marker-plus",
+        color: draftColor
       });
       zoneCircles.push({
         entityId: DRAFT_ID,
         lat: dLat,
         lng: dLng,
         radius: dRadius,
-        color: DRAFT_COLOR,
-        dashed: true,
-        fillOpacity: 0.1,
-        strokeOpacity: 0.6,
+        color: draftColor,
+        dashed: !snappedName,
+        fillOpacity: snappedName ? 0.16 : 0.1,
+        strokeOpacity: snappedName ? 0.85 : 0.6,
         strokeWidth: 2
       });
     }
@@ -5615,4 +5621,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.1 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.2 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

@@ -32,6 +32,7 @@ const EDIT_VIEW_TAGS = new Set([
 // 取点模式的临时预览标记（未创建前的橙色虚线针），不是实体，别和真实 entityId 撞
 const DRAFT_ID = "__pick_draft__";
 const DRAFT_COLOR = "#ff9800";
+const SNAP_COLOR = "#00a86b";   // 吸附到人/设备时的预览针配色（区别于自由落点）
 class HaCnMapCard extends HTMLElement {
   static getStubConfig() {
     return { show_all: true, show_zones: true, show_zone_radius: true };
@@ -2189,6 +2190,7 @@ class HaCnMapCard extends HTMLElement {
     const lat = Number(m[1]), lng = Number(m[2]);
     if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) { this._setPlaceErr("坐标超出范围，纬度 -90~90、经度 -180~180"); return false; }
     this._pickDraft = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    this._syncPlaceSnap(null);   // 手填坐标以输入的为准，不再保留吸附标记
     this._setPlaceErr("");
     const coord = this.shadowRoot.querySelector("[data-place-coord]");
     if (coord) coord.textContent = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
@@ -2228,7 +2230,8 @@ class HaCnMapCard extends HTMLElement {
     const zoom = Number(this._engine?.zoom) || 12;
     const mpp = (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
     if (!Number.isFinite(mpp) || mpp <= 0) return { lat, lng, hit: null };
-    const thresh = mpp * 44;
+    const px = Math.min(120, Math.max(10, Number(this._config?.snap_px) || 44));
+    const thresh = mpp * px;
     const g = this._listEntries();
     let best = null;
     for (const st of [...g.people, ...g.devices]) {
@@ -2244,6 +2247,7 @@ class HaCnMapCard extends HTMLElement {
 
   /* 显示/清掉「已吸附到 X」的提示 */
   _syncPlaceSnap(name) {
+    this._pickSnapName = name || "";
     const el = this.shadowRoot.querySelector("[data-place-snap]");
     if (!el) return;
     el.textContent = name ? `已吸附到「${name}」的坐标` : "";
@@ -3379,18 +3383,20 @@ class HaCnMapCard extends HTMLElement {
       const radEl = this.shadowRoot.querySelector("[data-place-radius]");
       const dName = String(nameEl?.value || "").trim() || "新地点";
       const dRadius = Math.min(100000, Math.max(20, Math.round(Number(radEl?.value)) || 100));
+      const snappedName = this._pickSnapName || "";
+      const draftColor = snappedName ? SNAP_COLOR : DRAFT_COLOR;
       markers.push({
         lat: dLat, lng: dLng, entityId: DRAFT_ID,
         short: dName,
-        label: cfg.show_labels === false ? "" : dName,
+        label: cfg.show_labels === false ? "" : (snappedName ? `${dName} · 已吸附` : dName),
         clusterable: false,
         draggable: true,   // 长按可拖动微调位置（engine 侧 180ms arm）
-        icon: "mdi:map-marker-plus",
-        color: DRAFT_COLOR,
+        icon: snappedName ? "mdi:map-marker-check" : "mdi:map-marker-plus",
+        color: draftColor,
       });
       zoneCircles.push({
         entityId: DRAFT_ID, lat: dLat, lng: dLng, radius: dRadius,
-        color: DRAFT_COLOR, dashed: true, fillOpacity: 0.1, strokeOpacity: 0.6, strokeWidth: 2,
+        color: draftColor, dashed: !snappedName, fillOpacity: snappedName ? 0.16 : 0.1, strokeOpacity: snappedName ? 0.85 : 0.6, strokeWidth: 2,
       });
     }
 

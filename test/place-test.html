@@ -337,6 +337,47 @@ try {
   ok($("[data-det-occ-list]").hidden === true, "人员详情不显示区域成员条");
   el._detailEntity = "";
 
+
+  // --- v2.1.2：吸附阈值可配 + 吸附状态在图上有反馈 ---
+  if (!el._picking) { $("[data-add-place]").click(); await tick(40); }
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 31, clientX: x, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 31, clientX: x, clientY: y, bubbles: true }));
+  await tick(80);
+  const base2 = { ...el._pickDraft };
+  delete states["person.c"]; delete states["person.b"];   // 去掉前几轮留下的近距离目标，避免干扰吸附判定
+  // 把「小四」放在约 50 屏幕像素外，再用 snap_px 卡阈值（10px 不吸附、120px 吸附），不依赖当前缩放
+  const zoomT = Number(el._engine.zoom) || 12;
+  const mppT = (156543.03392 * Math.cos((base2.lat * Math.PI) / 180)) / 2 ** zoomT;
+  const offT = (mppT * 50) / 111320;
+  states["person.d"] = { entity_id: "person.d", state: "home", attributes: { friendly_name: "小四", latitude: base2.lat + offT, longitude: base2.lng } };
+  el.hass = hass;
+  await tick(60);
+  el._config.snap_px = 10;
+  ok(el._snapPlacePoint(base2.lat, base2.lng).hit === null, "snap_px=10 时不吸附 50px 外的目标", `${offT}`);
+  el._config.snap_px = 120;
+  ok(el._snapPlacePoint(base2.lat, base2.lng).hit === "小四", "snap_px=120 时吸附 50px 外的目标");
+  delete el._config.snap_px;
+  // 把「小五」放在落点正上方约 2 米：默认 44px 阈值内，必然吸附
+  states["person.e"] = { entity_id: "person.e", state: "home", attributes: { friendly_name: "小五", latitude: base2.lat + 0.00002, longitude: base2.lng + 0.00002 } };
+  el.hass = hass;
+  await tick(60);
+  map.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 32, clientX: x, clientY: y, bubbles: true, composed: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { pointerId: 32, clientX: x, clientY: y, bubbles: true }));
+  await tick(100);
+  ok($("[data-place-snap]").hidden === false, "点击吸附后表单有提示", $("[data-place-snap]").textContent);
+  const dmSnap = draftMarker();
+  ok(dmSnap && dmSnap.icon === "mdi:map-marker-check" && dmSnap.color === "#00a86b", "吸附后预览针换图标与配色",
+    dmSnap ? `${dmSnap.icon}/${dmSnap.color}` : "(无针)");
+  const circSnap = (el._engine._accCircles || []).find((c) => c.entityId === "__pick_draft__");
+  ok(circSnap && circSnap.dashed === false && circSnap.color === "#00a86b", "吸附后半径圈实线且同色", circSnap ? `${circSnap.dashed}/${circSnap.color}` : "(无圈)");
+  ok(String(draftMarker().label || "").includes("已吸附"), "标记文案标注已吸附", draftMarker().label);
+  el._applyPlaceLL("38.5, 115.2");
+  await tick(80);
+  ok(el._pickSnapName === "" && $("[data-place-snap]").hidden === true, "手填坐标会清掉吸附状态");
+  ok(draftMarker().icon === "mdi:map-marker-plus", "手填坐标后预览针恢复普通图标", draftMarker().icon);
+  $("[data-pick-cancel]").click();
+  await tick(60);
+
   // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
   const twrap = document.createElement("div");
   twrap.style.cssText = "width:360px;height:300px;position:relative";
