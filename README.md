@@ -139,7 +139,7 @@ label_mode: name             # name | state | attribute | none（可逐实体覆
 aspect_ratio: ""             # 如 "16:9"；填了忽略 height
 show_zone_radius: true       # 按 zone.radius 画虚线半径圈
 snap_place: true             # 取点时指针附近有人/设备就吸附到它的坐标
-snap_px: 44                  # 吸附半径（屏幕像素，10–120，随缩放自动换算成米；也可在设置面板里改，面板里有「预览吸附范围」
+snap_px: 44                  # 吸附半径（屏幕像素，10–120，随缩放自动换算成米；也可在设置面板里改，面板里有「预览吸附范围」按钮）
 fit_zones: false             # 自动缩放时把半径圈算进视野
 dedupe_trackers: true        # person 已覆盖的 device_tracker 不再单独画点
 respect_hidden: true         # 跳过实体注册表里隐藏的实体（hidden_by 非空，v1.1.4）
