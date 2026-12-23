@@ -218,6 +218,75 @@ try {
   ok($("[data-det-del]").hidden === true, "人员详情不显示删除按钮");
   el._detailEntity = "";
 
+
+  // --- v2.1.0：粘贴坐标定位 ---
+  if (!el._picking) { $("[data-add-place]").click(); await tick(40); }
+  $("[data-place-ll]").value = "39.9300, 116.4400";
+  $("[data-place-ll]").dispatchEvent(new Event("change", { bubbles: true }));
+  await tick(120);
+  ok(el._pickDraft && Math.abs(el._pickDraft.lat - 39.93) < 1e-6 && Math.abs(el._pickDraft.lng - 116.44) < 1e-6,
+    "粘贴 lat,lng 直接定位", el._pickDraft ? `${el._pickDraft.lat},${el._pickDraft.lng}` : "(空)");
+  ok($("[data-place-coord]").textContent.includes("39.93"), "坐标行跟随同步", $("[data-place-coord]").textContent);
+  ok($("[data-place-dist]").hidden === false, "距离行在粘坐标后也刷新", $("[data-place-dist]").textContent);
+  const keepDraft = { ...el._pickDraft };
+  $("[data-place-ll]").value = "这不是坐标";
+  $("[data-place-ll]").dispatchEvent(new Event("change", { bubbles: true }));
+  await tick(40);
+  ok($("[data-place-err]").hidden === false && /lat,lng/.test($("[data-place-err]").textContent), "非法坐标给提示", $("[data-place-err]").textContent);
+  ok(el._pickDraft.lat === keepDraft.lat && el._pickDraft.lng === keepDraft.lng, "非法坐标不改草稿");
+  $("[data-place-ll]").value = "95, 200";
+  $("[data-place-ll]").dispatchEvent(new Event("change", { bubbles: true }));
+  await tick(40);
+  ok(/超出范围/.test($("[data-place-err]").textContent), "超范围坐标被拦", $("[data-place-err]").textContent);
+  $("[data-pick-cancel]").click();
+  await tick(60);
+
+  // --- v2.1.0：详情编辑地点 ---
+  states["zone.company"] = { entity_id: "zone.company", state: "0", attributes: { friendly_name: "公司", latitude: 39.91, longitude: 116.42, radius: 200, icon: "mdi:office-building" } };
+  el.hass = hass;
+  await tick(60);
+  el._detailEntity = "zone.company";
+  el._renderDetailHeader();
+  await tick(20);
+  ok($("[data-det-edit]").hidden === false && getComputedStyle($("[data-det-edit]")).display !== "none", "非家区域详情显示编辑按钮");
+  $("[data-det-edit]").click();
+  await tick(20);
+  ok($("[data-det-editbar]").hidden === false, "点铅笔弹出内联编辑条");
+  ok($("[data-det-ename]").value === "公司" && $("[data-det-eradius]").value === "200", "编辑条回填现有名称与半径",
+    `${$("[data-det-ename]").value}/${$("[data-det-eradius]").value}`);
+  $("[data-det-ename]").value = "";
+  $("[data-det-edit-yes]").click();
+  await tick(60);
+  ok($("[data-det-eerr]").hidden === false && !rec.some((m) => m.type === "zone/update"), "空名称拦住且不发请求");
+  $("[data-det-ename]").value = "公司总部";
+  $("[data-det-eicon]").value = "mdi:factory";
+  $("[data-det-eradius]").value = "300";
+  $("[data-det-edit-yes]").click();
+  await tick(160);
+  const upReq = rec.filter((m) => m.type === "zone/update").pop();
+  ok(!!upReq && upReq.zone_id === "company" && upReq.name === "公司总部" && upReq.radius === 300 && upReq.icon === "mdi:factory",
+    "zone/update 用裸 slug 带名称/半径/图标", upReq ? JSON.stringify(upReq) : "(无)");
+  ok($("[data-det-editbar]").hidden === true, "保存后编辑条收起");
+  ok($(".cmc-tip").textContent.includes("已保存"), "保存后给提示", $(".cmc-tip").textContent);
+
+  // --- v2.1.0：删除前的占用提示 ---
+  states["person.b"] = { entity_id: "person.b", state: "zone.company", attributes: { friendly_name: "小红", latitude: 39.91, longitude: 116.42 } };
+  el.hass = hass;
+  await tick(60);
+  el._detailEntity = "zone.company";
+  el._renderDetailHeader();
+  $("[data-det-del]").click();
+  await tick(30);
+  ok($("[data-det-occ]").hidden === false && /1 个对象/.test($("[data-det-occ]").textContent), "删前提示当前有对象在此区域", $("[data-det-occ]").textContent);
+  const delCountBefore = rec.filter((m) => m.type === "zone/delete").length;
+  $("[data-det-del-no]").click();
+  await tick(20);
+  ok($("[data-det-delbar]").hidden === true && rec.filter((m) => m.type === "zone/delete").length === delCountBefore, "取消不会删");
+  el._detailEntity = "";
+  el._renderDetailHeader();
+  await tick(20);
+  ok($("[data-det-edit]").hidden === true, "人员/空详情不显示编辑按钮");
+
   // --- 矮卡片：工具栏自动收窄，最后一个按钮不被裁掉 ---
   const twrap = document.createElement("div");
   twrap.style.cssText = "width:360px;height:300px;position:relative";
@@ -242,6 +311,8 @@ try {
   ok(fsBtn().bottom <= tcard.getBoundingClientRect().bottom + 0.5, "收窄后最后一个按钮仍在卡片内");
   // 密度判定逻辑：用伪造的 clientHeight 覆盖真实布局
   Object.defineProperty(tcard, "clientHeight", { configurable: true, value: 300 });
+  ta._syncCtrlDensity();
+  await tick(40);           // 等挂起的 ResizeObserver 回调先生效，再按伪造高度定一次，避免断言被真实布局覆盖
   ta._syncCtrlDensity();
   ok(tcard.classList.contains("is-short") && tcard.classList.contains("is-tiny"), "300px 高判定为 is-short + is-tiny");
   ok(getComputedStyle(tcard.querySelector("[data-lock]")).display === "none", "极矮时「锁定家位置」隐藏");

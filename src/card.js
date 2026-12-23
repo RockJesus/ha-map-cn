@@ -1180,7 +1180,24 @@ class HaCnMapCard extends HTMLElement {
           background:var(--cmc-fill); color:var(--cmc-text);
         }
         .cmc-delbar[hidden] { display:none; }
+        .cmc-editbar {
+          display:flex; flex-direction:column; gap:6px; margin:0 12px 8px;
+          padding:10px 12px; border-radius:10px; background:var(--cmc-fill);
+        }
+        .cmc-editbar[hidden] { display:none; }
+        .cmc-editbar .cmc-place-row { display:flex; align-items:center; gap:8px; font-size:12.5px; }
+        .cmc-editbar .cmc-place-row span { width:34px; color:var(--cmc-sub); flex:none; }
+        .cmc-editbar .cmc-place-row input {
+          flex:1; min-width:0; padding:5px 8px; font:inherit; border-radius:8px;
+          color:var(--cmc-text); background:var(--cmc-card,#fff); border:1px solid var(--cmc-divider);
+        }
+        .cmc-editbar .cmc-place-row i { color:var(--cmc-sub); font-style:normal; flex:none; }
+        .cmc-editbar .cmc-place-err { color:var(--error-color,#db4437); font-size:12px; }
+        .cmc-editbar .cmc-place-err[hidden] { display:none; }
+        .cmc-editbar .cmc-place-ok { color:#fff; background:var(--primary-color,#03a9f4); border-color:transparent; }
         .cmc-delbar-f { display:flex; justify-content:flex-end; gap:8px; }
+        .cmc-delbar-occ { color:#e8a33d; }
+        .cmc-delbar-occ[hidden] { display:none; }
         .cmc-delbar-f button {
           padding:5px 12px; font:inherit; cursor:pointer; border-radius:8px;
           color:var(--cmc-text); background:transparent; border:1px solid var(--cmc-divider);
@@ -1237,6 +1254,7 @@ class HaCnMapCard extends HTMLElement {
             <div class="cmc-place-h">添加地点</div>
             <label class="cmc-place-row"><span>名称</span><input data-place-name type="text" maxlength="50" placeholder="例如：公司"></label>
             <label class="cmc-place-row"><span>图标</span><input data-place-icon type="text" placeholder="mdi:map-marker（可留空）"></label>
+            <label class="cmc-place-row"><span>坐标</span><input data-place-ll type="text" inputmode="decimal" placeholder="lat,lng 可直接粘贴"></label>
             <label class="cmc-place-row"><span>半径</span><input data-place-radius type="number" min="20" max="100000" step="10" value="100"><i>米</i></label>
             <label class="cmc-place-check"><input data-place-home type="checkbox"><span>设为家位置</span><i>只移动「我的家」，不新建区域</i></label>
             <div class="cmc-place-coord" data-place-coord></div>
@@ -1286,6 +1304,9 @@ class HaCnMapCard extends HTMLElement {
               <button class="cmc-panel-close" data-det-set aria-label="实体设置" title="实体设置" hidden>
                 <svg viewBox="0 0 24 24"><path d="${ICONS.cog}"/></svg>
               </button>
+              <button class="cmc-panel-close" data-det-edit aria-label="编辑这个地点" title="编辑这个地点" hidden>
+                <svg viewBox="0 0 24 24"><path d="${ICONS.pencil}"/></svg>
+              </button>
               <button class="cmc-panel-close" data-det-del aria-label="删除这个地点" title="删除这个地点" hidden>
                 <svg viewBox="0 0 24 24"><path d="${ICONS.trash}"/></svg>
               </button>
@@ -1293,8 +1314,19 @@ class HaCnMapCard extends HTMLElement {
                 <svg viewBox="0 0 24 24"><path d="${ICONS.minus}"/></svg>
               </button>
             </div>
+            <div class="cmc-editbar" data-det-editbar hidden>
+              <label class="cmc-place-row"><span>名称</span><input data-det-ename type="text" maxlength="50"></label>
+              <label class="cmc-place-row"><span>图标</span><input data-det-eicon type="text" placeholder="mdi:map-marker（可留空）"></label>
+              <label class="cmc-place-row"><span>半径</span><input data-det-eradius type="number" min="20" max="100000" step="10"><i>米</i></label>
+              <div class="cmc-place-err" data-det-eerr hidden></div>
+              <div class="cmc-delbar-f">
+                <button type="button" data-det-edit-no>取消</button>
+                <button type="button" class="cmc-place-ok" data-det-edit-yes>保存</button>
+              </div>
+            </div>
             <div class="cmc-delbar" data-det-delbar hidden>
               <span>删除「<b data-det-delname></b>」？新建的区域可以随时再建</span>
+              <span class="cmc-delbar-occ" data-det-occ hidden></span>
               <div class="cmc-delbar-f">
                 <button type="button" data-det-del-no>取消</button>
                 <button type="button" class="cmc-delbar-yes" data-det-del-yes>删除</button>
@@ -1581,6 +1613,23 @@ class HaCnMapCard extends HTMLElement {
       showView("list");
       this._renderList();
     });
+    // 编辑地点：标题栏铅笔 → 内联表单 → zone/update
+    panel.querySelector("[data-det-edit]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const delbar = panel.querySelector("[data-det-delbar]");
+      if (delbar) delbar.hidden = true;
+      this._openZoneEdit();
+    });
+    panel.querySelector("[data-det-edit-no]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const bar = panel.querySelector("[data-det-editbar]");
+      if (bar) bar.hidden = true;
+    });
+    panel.querySelector("[data-det-edit-yes]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this._saveZoneEdit();
+    });
+
     // 删除地点：先弹内联确认条，确认后才发 zone/delete（不弹独立窗口）
     panel.querySelector("[data-det-del]")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1588,6 +1637,15 @@ class HaCnMapCard extends HTMLElement {
       const nameEl = panel.querySelector("[data-det-delname]");
       const st = this._hass?.states?.[this._detailEntity];
       if (nameEl) nameEl.textContent = st?.attributes?.friendly_name || this._detailEntity;
+      // 占用提示：当前 state 指向这个区域的实体（人在此区域时 HA 直接把 state 写成 zone id）
+      const occ = Object.values(this._hass?.states || {}).filter((x) => x && x.state === this._detailEntity).length;
+      const occEl = panel.querySelector("[data-det-occ]");
+      if (occEl) {
+        occEl.textContent = occ > 0
+          ? `注意：当前有 ${occ} 个对象在这个区域里，删除后它们会显示为「离家」以外的普通状态`
+          : "";
+        occEl.hidden = occ === 0;
+      }
       if (bar) { bar.dataset.for = this._detailEntity; bar.hidden = false; }
     });
     panel.querySelector("[data-det-del-no]")?.addEventListener("click", (e) => {
@@ -1752,6 +1810,13 @@ class HaCnMapCard extends HTMLElement {
     // 名称/半径改动后刷新预览针与半径圈（用 change，避免每个按键都重建标记）
     this.shadowRoot.querySelector("[data-place-name]")?.addEventListener("change", () => {
       if (this._pickDraft) Promise.resolve().then(() => this._update());
+    });
+    const llEl = this.shadowRoot.querySelector("[data-place-ll]");
+    llEl?.addEventListener("change", () => { this._applyPlaceLL(llEl.value); });
+    llEl?.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      if (this._applyPlaceLL(llEl.value)) llEl.blur();
     });
     this.shadowRoot.querySelector("[data-place-radius]")?.addEventListener("change", () => {
       if (this._pickDraft) Promise.resolve().then(() => this._update());
@@ -2038,6 +2103,8 @@ class HaCnMapCard extends HTMLElement {
     if (homeBox) homeBox.checked = false;
     const distEl = this.shadowRoot.querySelector("[data-place-dist]");
     if (distEl) { distEl.textContent = ""; distEl.hidden = true; }
+    const llIn2 = this.shadowRoot.querySelector("[data-place-ll]");
+    if (llIn2) llIn2.value = "";
     this._setPlaceErr("");
     if (this._engine) this._engine._picking = false;
     // 退出时必须重画一次：否则橙色预览针会留在图上（它只存在于 _update 生成的标记里）
@@ -2055,6 +2122,8 @@ class HaCnMapCard extends HTMLElement {
     if (hint) hint.hidden = true;
     const coord = this.shadowRoot.querySelector("[data-place-coord]");
     if (coord) coord.textContent = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
+    const llIn = this.shadowRoot.querySelector("[data-place-ll]");
+    if (llIn) llIn.value = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
     this._syncPlaceDist();
     this._setPlaceErr("");
     const dlg = this.shadowRoot.querySelector("[data-place]");
@@ -2090,8 +2159,33 @@ class HaCnMapCard extends HTMLElement {
     this._pickDraft = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
     const coord = this.shadowRoot.querySelector("[data-place-coord]");
     if (coord) coord.textContent = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
+    const llIn = this.shadowRoot.querySelector("[data-place-ll]");
+    if (llIn) llIn.value = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
     this._syncPlaceDist();
     if (d.phase === "end") Promise.resolve().then(() => this._update());
+  }
+
+  /* 粘贴「lat,lng」直接定位：支持逗号/空格/中文逗号分隔，前后可以有括号和空格 */
+  _applyPlaceLL(raw) {
+    const txt = String(raw || "").trim();
+    if (!txt) return false;
+    const m = txt.replace(/[（）()]/g, " ").match(/(-?\d{1,3}(?:\.\d+)?)\s*[,，\s]\s*(-?\d{1,3}(?:\.\d+)?)/);
+    if (!m) { this._setPlaceErr("坐标格式应为 lat,lng，例如 39.9042,116.4074"); return false; }
+    const lat = Number(m[1]), lng = Number(m[2]);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) { this._setPlaceErr("坐标超出范围，纬度 -90~90、经度 -180~180"); return false; }
+    this._pickDraft = { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    this._setPlaceErr("");
+    const coord = this.shadowRoot.querySelector("[data-place-coord]");
+    if (coord) coord.textContent = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
+    const ll = this.shadowRoot.querySelector("[data-place-ll]");
+    if (ll) ll.value = `${this._pickDraft.lat}, ${this._pickDraft.lng}`;
+    this._syncPlaceDist();
+    // 视野跟过去，否则粘一个远处的坐标针会跑到屏幕外
+    let vLat = this._pickDraft.lat, vLng = this._pickDraft.lng;
+    if (this._basemapShift) [vLat, vLng] = GCJ.wgs2gcj(vLat, vLng);
+    this._engine?.flyTo?.(vLat, vLng, Math.max(this._engine.zoom || 12, 15), 420);
+    Promise.resolve().then(() => this._update());
+    return true;
   }
 
   /* 表单里显示「距家 1.2 km · 东北」，帮用户确认点到了想点的地方 */
@@ -2807,7 +2901,18 @@ class HaCnMapCard extends HTMLElement {
 
   _renderDetailHeader() {
     const st = this._hass?.states?.[this._detailEntity];
-    if (!st) return;
+    if (!st) {
+      // 实体不存在/已清空：头部操作按钮一律收起，避免上一轮的高亮按钮留在空详情里
+      ["[data-det-nav]", "[data-det-set]", "[data-det-del]", "[data-det-edit]"].forEach((sel) => {
+        const b = this.shadowRoot.querySelector(sel);
+        if (b) b.hidden = true;
+      });
+      ["[data-det-delbar]", "[data-det-editbar]"].forEach((sel) => {
+        const b = this.shadowRoot.querySelector(sel);
+        if (b) b.hidden = true;
+      });
+      return;
+    }
     const nameEl = this.shadowRoot.querySelector("[data-det-name]");
     const subEl = this.shadowRoot.querySelector("[data-det-sub]");
     if (!nameEl || !subEl) return;
@@ -2835,8 +2940,61 @@ class HaCnMapCard extends HTMLElement {
     const delEl = this.shadowRoot.querySelector("[data-det-del]");
     const isZoneEnt = this._detailEntity.startsWith("zone.") && this._detailEntity !== "zone.home";
     if (delEl) delEl.hidden = !(isZoneEnt && this._hass?.user?.is_admin);
+    const editEl = this.shadowRoot.querySelector("[data-det-edit]");
+    if (editEl) editEl.hidden = !(isZoneEnt && this._hass?.user?.is_admin);
+    const ebar = this.shadowRoot.querySelector("[data-det-editbar]");
+    if (ebar && ebar.dataset.for !== this._detailEntity) { ebar.hidden = true; ebar.dataset.for = this._detailEntity; }
     const bar = this.shadowRoot.querySelector("[data-det-delbar]");
     if (bar && bar.dataset.for !== this._detailEntity) { bar.hidden = true; bar.dataset.for = this._detailEntity; }
+  }
+
+  /* 打开编辑条并回填当前值 */
+  _openZoneEdit() {
+    const id = this._detailEntity;
+    const st = this._hass?.states?.[id];
+    if (!st || !id.startsWith("zone.")) return;
+    const bar = this.shadowRoot.querySelector("[data-det-editbar]");
+    if (!bar) return;
+    const set = (sel, v) => { const el = this.shadowRoot.querySelector(sel); if (el) el.value = v; };
+    set("[data-det-ename]", st.attributes.friendly_name || "");
+    set("[data-det-eicon]", st.attributes.icon || "");
+    set("[data-det-eradius]", String(Math.round(Number(st.attributes.radius) || 100)));
+    const err = this.shadowRoot.querySelector("[data-det-eerr]");
+    if (err) { err.hidden = true; err.textContent = ""; }
+    bar.dataset.for = id;
+    bar.hidden = false;
+  }
+
+  /* 保存地点改动：名称/图标/半径走 zone/update，改完刷新标题与地图 */
+  async _saveZoneEdit() {
+    const id = this._detailEntity;
+    if (!id || !id.startsWith("zone.")) return;
+    const val = (sel) => String(this.shadowRoot.querySelector(sel)?.value || "").trim();
+    const name = val("[data-det-ename]");
+    const icon = val("[data-det-eicon]");
+    const radius = Math.round(Number(val("[data-det-eradius]")) || 0);
+    const err = this.shadowRoot.querySelector("[data-det-eerr]");
+    const fail = (m) => { if (err) { err.textContent = m; err.hidden = false; } };
+    if (!name) return fail("名称不能为空");
+    if (!(radius >= 20 && radius <= 100000)) return fail("半径需在 20–100000 米之间");
+    const yes = this.shadowRoot.querySelector("[data-det-edit-yes]");
+    if (yes) { yes.disabled = true; yes.textContent = "保存中…"; }
+    try {
+      await this._hass.callWS({
+        type: "zone/update", zone_id: id.slice(5), name, radius,
+        ...(icon ? { icon } : {}),
+      });
+      const bar = this.shadowRoot.querySelector("[data-det-editbar]");
+      if (bar) bar.hidden = true;
+      this._toast("已保存地点改动");
+      this._renderDetailHeader();
+      Promise.resolve().then(() => { this._update(); this._renderList(); });
+    } catch (e2) {
+      console.warn("[ha-map-cn] zone/update failed:", e2);
+      fail(`保存失败：${e2?.message || e2}`);
+    } finally {
+      if (yes) { yes.disabled = false; yes.textContent = "保存"; }
+    }
   }
 
   /* 删除一个地点（zone 走 storage collection 的 zone/delete，实体 id 去掉 zone. 前缀） */

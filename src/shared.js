@@ -48,7 +48,7 @@ const GCJ = (() => {
 /* ---- 运行时设置持久化（浏览器本地，不改 /config/.storage 里的仪表盘 YAML） ---- */
 const LS_PREFIX = "ha-cn-map-card:";
 // 当前卡片版本（与 package.json、main.js console 串三处保持一致）
-const CARD_VERSION = "2.0.9";
+const CARD_VERSION = "2.1.0";
 // 默认策略翻向版本：该版本起 show_zones / show_zone_radius 默认改为 true。
 // 早于该版本写入的本地快照里，这两个键的 false 属旧默认遗留，升级后回退新默认，
 // 不再被旧 LS 覆盖；新版用户在抽屉里主动关掉的 false 才继续尊重。
@@ -129,6 +129,8 @@ const VIEWPORT_H = () => (typeof window !== "undefined" ? window.innerHeight || 
 const ICONS = {
   plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
   minus: "M19,13H5V11H19V13Z",
+  // 编辑：铅笔（编辑地点用）
+  pencil: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
   // 删除：垃圾桶（删除地点用）
   trash: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
   // 添加地点：定位针 + 右下角加号（新建 zone 用）
