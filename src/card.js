@@ -2042,7 +2042,7 @@ class HaCnMapCard extends HTMLElement {
     const personSources = new Set();
     if (cfg.dedupe_trackers !== false) {
       Object.values(hass.states).forEach((st) => {
-        if (st.entity_id.startsWith("person.") && st.attributes?.source) {
+        if (st?.entity_id?.startsWith("person.") && st.attributes?.source) {
           personSources.add(st.attributes.source);
         }
       });
@@ -3141,7 +3141,7 @@ class HaCnMapCard extends HTMLElement {
     } else {
       // 桌面：OSM 官方链接在国内不一定可达，优先高德（坐标按 WGS84 传入，由高德自行转换）
       url = `https://uri.amap.com/marker?position=${lng},${lat}&name=${encodeURIComponent(
-        st.attributes.friendly_name || this._detailEntity
+        st.attributes?.friendly_name || this._detailEntity
       )}&coordinate=wgs84&callnative=1&src=ha-map-cn`;
     }
     window.open(url, "_blank", "noreferrer");
@@ -3292,7 +3292,7 @@ class HaCnMapCard extends HTMLElement {
     const nameEl = this.shadowRoot.querySelector("[data-det-name]");
     const subEl = this.shadowRoot.querySelector("[data-det-sub]");
     if (!nameEl || !subEl) return;
-    nameEl.textContent = st.attributes.friendly_name || this._detailEntity;
+    nameEl.textContent = st.attributes?.friendly_name || this._detailEntity;
     // zone 详情：谁正在这个区域里（人员/设备 state 直接等于 zone 实体 id）
     const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
     if (occEl2) {
@@ -3317,14 +3317,14 @@ class HaCnMapCard extends HTMLElement {
       state = "离线";
     } else {
       const z = this._zoneForState(st, this._listEntries().zones);
-      state = z ? `在 ${z.attributes.friendly_name || "区域"}` : st.state === "not_home" ? "离家" : st.state === "home" ? "在家" : st.state;
+      state = z ? `在 ${z.attributes?.friendly_name || "区域"}` : st.state === "not_home" ? "离家" : st.state === "home" ? "在家" : st.state;
     }
     subEl.textContent = rel && state ? `${state} · ${rel}` : state || rel;
     // 导航：官方只在实体有坐标时显示；设置：官方仅管理员可见
     const navEl = this.shadowRoot.querySelector("[data-det-nav]");
     const setEl = this.shadowRoot.querySelector("[data-det-set]");
     if (navEl) {
-      navEl.hidden = !(typeof st.attributes.latitude === "number" && typeof st.attributes.longitude === "number");
+      navEl.hidden = !(typeof st.attributes?.latitude === "number" && typeof st.attributes?.longitude === "number");
     }
     if (setEl) setEl.hidden = !this._hass?.user?.is_admin;
     // 删除地点：只对「非家的 zone」显示（zone.home 是核心区域，不能删）
@@ -3609,24 +3609,26 @@ class HaCnMapCard extends HTMLElement {
     const pts = [];
 
     states.forEach((s) => {
-      const { latitude, longitude, friendly_name } = s.attributes;
+      if (!s || !s.entity_id) return;
+      const sa = s.attributes || {};
+      const { latitude, longitude, friendly_name } = sa;
       if (latitude == null) return;
       let lat = latitude, lng = longitude;
       if (this._basemapShift) [lat, lng] = GCJ.wgs2gcj(lat, lng);
-      const pic = s.attributes.entity_picture;
+      const pic = sa.entity_picture;
       // 按域给默认图标，避免实体自带的地图类 icon（如 map-marker-radius）显示成放大镜
       const domain = s.entity_id.split(".")[0];
       const domainIcon =
         domain === "person" ? "mdi:account"
         : domain === "device_tracker" ? "mdi:cellphone-marker"
         : "mdi:map-marker";
-      const icon = s.attributes.icon || domainIcon;
+      const icon = sa.icon || domainIcon;
       // 每实体配置：{ entity, color, name, label_mode, attribute, unit, focus }（source 写法见 _entityConf）
       const conf = this._entityConf(s.entity_id);
       const name = conf?.name || friendly_name || s.entity_id;
       const color =
         conf?.color ||
-        s.attributes.color ||
+        sa.color ||
         (domain === "person" ? "#58a6f0" : "#8bc34a");
       markers.push({
         lat, lng, entityId: s.entity_id,
@@ -3644,8 +3646,9 @@ class HaCnMapCard extends HTMLElement {
 
     const zoneCircles = [];
     if (cfg.show_zones) {
-      Object.values(hass.states).filter((s) => s.entity_id.startsWith("zone.")).forEach((z) => {
-        const { latitude, longitude, friendly_name, passive, radius } = z.attributes;
+      Object.values(hass.states).filter((z) => z && z.entity_id?.startsWith("zone.")).forEach((z) => {
+        const za = z.attributes || {};
+        const { latitude, longitude, friendly_name, passive, radius } = za;
         if (latitude == null || passive) return;
         if ((cfg.hidden_entities || []).includes(z.entity_id)) return;
         let lat = latitude, lng = longitude, radiusAttr = radius;
@@ -3668,7 +3671,7 @@ class HaCnMapCard extends HTMLElement {
           clusterable: false,   // 家/区域不参与聚合，永远单独显示
           home: true,
           draggable: z.entity_id === "zone.home",   // 只能拖家（其他区域没有对应的覆盖配置）
-          icon: z.attributes.icon || "mdi:home",
+          icon: za.icon || "mdi:home",
         });
         pts.push({ lat, lng });
         // 区域半径圈：radius 才是 zone 的核心属性（官方把 zone 画成带半径的圆）。
@@ -3768,7 +3771,7 @@ class HaCnMapCard extends HTMLElement {
         if (this._basemapShift) [clat, clng] = GCJ.wgs2gcj(clat, clng);
         const color =
           this._entityConf(s.entity_id)?.color ||
-          s.attributes.color ||
+          sa.color ||
           (s.entity_id.split(".")[0] === "person" ? "#58a6f0" : "#8bc34a");
         circles.push({ entityId: s.entity_id, lat: clat, lng: clng, radius: acc, color });
       });
@@ -3939,6 +3942,7 @@ class HaCnMapCard extends HTMLElement {
   /* 区域配色：官方 zoneColor —— 家取主色，非被动区域按实体 id 取一个稳定调色板色 */
   _zoneColor(st) {
     const css = getComputedStyle(this);
+    if (!st?.entity_id) return "#03a9f4";
     if (st.entity_id === "zone.home") {
       return css.getPropertyValue("--primary-color").trim() || "#03a9f4";
     }

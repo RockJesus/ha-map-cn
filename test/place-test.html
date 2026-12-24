@@ -99,6 +99,17 @@ try {
   ok(!focusErr, "聚焦残缺实体不崩溃", focusErr || "");
   delete states["device_tracker.z"];
 
+  // v2.1.13 回归：区域配色/区域圈对残缺状态不抛错
+  let zcErr = null;
+  try { el._zoneColor(undefined); el._zoneColor({}); } catch (err) { zcErr = String(err && (err.stack || err.message || err)); }
+  ok(!zcErr, "区域配色·空状态不崩溃", zcErr || "");
+  states["zone.x"] = { entity_id: "zone.x", state: "zoning" };
+  let zoneErr = null, grp2 = null;
+  try { grp2 = el._listEntries(); } catch (err) { zoneErr = String(err && (err.stack || err.message || err)); }
+  ok(!zoneErr, "分组概览·残缺区域不崩溃", zoneErr || "");
+  ok(Array.isArray(grp2?.zones), "区域组返回数组", JSON.stringify(grp2?.zones?.map((z) => z.entity_id)));
+  delete states["zone.x"];
+
   // --- 进入取点模式 ---
   $("[data-add-place]").click();
   ok($("[data-pick-hint]").hidden === false, "进入取点模式后提示条显示");

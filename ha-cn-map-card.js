@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.12";
+var CARD_VERSION = "2.1.13";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -3539,7 +3539,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const personSources = /* @__PURE__ */ new Set();
     if (cfg.dedupe_trackers !== false) {
       Object.values(hass.states).forEach((st) => {
-        if (st.entity_id.startsWith("person.") && st.attributes?.source) {
+        if (st?.entity_id?.startsWith("person.") && st.attributes?.source) {
           personSources.add(st.attributes.source);
         }
       });
@@ -4661,7 +4661,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       url = `geo:${point}?q=${point}`;
     } else {
       url = `https://uri.amap.com/marker?position=${lng},${lat}&name=${encodeURIComponent(
-        st.attributes.friendly_name || this._detailEntity
+        st.attributes?.friendly_name || this._detailEntity
       )}&coordinate=wgs84&callnative=1&src=ha-map-cn`;
     }
     window.open(url, "_blank", "noreferrer");
@@ -4805,7 +4805,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const nameEl = this.shadowRoot.querySelector("[data-det-name]");
     const subEl = this.shadowRoot.querySelector("[data-det-sub]");
     if (!nameEl || !subEl) return;
-    nameEl.textContent = st.attributes.friendly_name || this._detailEntity;
+    nameEl.textContent = st.attributes?.friendly_name || this._detailEntity;
     const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
     if (occEl2) {
       if (this._detailEntity && this._detailEntity.startsWith("zone.")) {
@@ -4825,13 +4825,13 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       state = "离线";
     } else {
       const z = this._zoneForState(st, this._listEntries().zones);
-      state = z ? `在 ${z.attributes.friendly_name || "区域"}` : st.state === "not_home" ? "离家" : st.state === "home" ? "在家" : st.state;
+      state = z ? `在 ${z.attributes?.friendly_name || "区域"}` : st.state === "not_home" ? "离家" : st.state === "home" ? "在家" : st.state;
     }
     subEl.textContent = rel && state ? `${state} · ${rel}` : state || rel;
     const navEl = this.shadowRoot.querySelector("[data-det-nav]");
     const setEl = this.shadowRoot.querySelector("[data-det-set]");
     if (navEl) {
-      navEl.hidden = !(typeof st.attributes.latitude === "number" && typeof st.attributes.longitude === "number");
+      navEl.hidden = !(typeof st.attributes?.latitude === "number" && typeof st.attributes?.longitude === "number");
     }
     if (setEl) setEl.hidden = !this._hass?.user?.is_admin;
     const delEl = this.shadowRoot.querySelector("[data-det-del]");
@@ -5124,17 +5124,19 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const markers = [];
     const pts = [];
     states.forEach((s) => {
-      const { latitude, longitude, friendly_name } = s.attributes;
+      if (!s || !s.entity_id) return;
+      const sa = s.attributes || {};
+      const { latitude, longitude, friendly_name } = sa;
       if (latitude == null) return;
       let lat = latitude, lng = longitude;
       if (this._basemapShift) [lat, lng] = GCJ.wgs2gcj(lat, lng);
-      const pic = s.attributes.entity_picture;
+      const pic = sa.entity_picture;
       const domain = s.entity_id.split(".")[0];
       const domainIcon = domain === "person" ? "mdi:account" : domain === "device_tracker" ? "mdi:cellphone-marker" : "mdi:map-marker";
-      const icon = s.attributes.icon || domainIcon;
+      const icon = sa.icon || domainIcon;
       const conf = this._entityConf(s.entity_id);
       const name = conf?.name || friendly_name || s.entity_id;
-      const color = conf?.color || s.attributes.color || (domain === "person" ? "#58a6f0" : "#8bc34a");
+      const color = conf?.color || sa.color || (domain === "person" ? "#58a6f0" : "#8bc34a");
       markers.push({
         lat,
         lng,
@@ -5152,8 +5154,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     });
     const zoneCircles = [];
     if (cfg.show_zones) {
-      Object.values(hass.states).filter((s) => s.entity_id.startsWith("zone.")).forEach((z) => {
-        const { latitude, longitude, friendly_name, passive, radius } = z.attributes;
+      Object.values(hass.states).filter((z) => z && z.entity_id?.startsWith("zone.")).forEach((z) => {
+        const za = z.attributes || {};
+        const { latitude, longitude, friendly_name, passive, radius } = za;
         if (latitude == null || passive) return;
         if ((cfg.hidden_entities || []).includes(z.entity_id)) return;
         let lat = latitude, lng = longitude, radiusAttr = radius;
@@ -5179,7 +5182,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
           home: true,
           draggable: z.entity_id === "zone.home",
           // 只能拖家（其他区域没有对应的覆盖配置）
-          icon: z.attributes.icon || "mdi:home"
+          icon: za.icon || "mdi:home"
         });
         pts.push({ lat, lng });
         const r = Number(radiusAttr);
@@ -5292,7 +5295,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
         if (s.entity_id.startsWith("zone.")) return;
         let clat = latitude, clng = longitude;
         if (this._basemapShift) [clat, clng] = GCJ.wgs2gcj(clat, clng);
-        const color = this._entityConf(s.entity_id)?.color || s.attributes.color || (s.entity_id.split(".")[0] === "person" ? "#58a6f0" : "#8bc34a");
+        const color = this._entityConf(s.entity_id)?.color || sa.color || (s.entity_id.split(".")[0] === "person" ? "#58a6f0" : "#8bc34a");
         circles.push({ entityId: s.entity_id, lat: clat, lng: clng, radius: acc, color });
       });
     }
@@ -5438,6 +5441,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   /* 区域配色：官方 zoneColor —— 家取主色，非被动区域按实体 id 取一个稳定调色板色 */
   _zoneColor(st) {
     const css = getComputedStyle(this);
+    if (!st?.entity_id) return "#03a9f4";
     if (st.entity_id === "zone.home") {
       return css.getPropertyValue("--primary-color").trim() || "#03a9f4";
     }
@@ -6029,4 +6033,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.12 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.13 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
