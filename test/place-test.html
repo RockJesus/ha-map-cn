@@ -59,6 +59,31 @@ try {
   ok(!subErr, "未打开详情取副标题不崩溃", subErr || "");
   ok(typeof subTxt === "string", "副标题返回字符串", subTxt);
 
+  // v2.1.9 回归：残缺/边界实体状态喂给副标题与详情头部不得抛错
+  const subCases = [
+    ["zone.home", states["zone.home"]],
+    ["离线设备", { entity_id: "device_tracker.x", state: "not_avail", attributes: {} }],
+    ["在家的人", states["person.a"]],
+    ["空对象", {}],
+    ["undefined", undefined],
+  ];
+  for (const [label, st] of subCases) {
+    let e = null, out = "";
+    try { out = el._markerSub(st, Object.values(states)); } catch (err) { e = String(err && (err.stack || err.message || err)); }
+    ok(!e, `副标题·${label}不崩溃`, e || "");
+    ok(typeof out === "string", `副标题·${label}返回字符串`, out);
+  }
+  // 详情头部：空详情实体、实体已被删除两种路径都收起按钮不抛错
+  let headErr = null;
+  try { el._renderDetailHeader(); } catch (err) { headErr = String(err && (err.stack || err.message || err)); }
+  ok(!headErr, "空详情实体渲染头部不崩溃", headErr || "");
+  el._detailEntity = "person.a";
+  headErr = null;
+  try { el._renderDetailHeader(); } catch (err) { headErr = String(err && (err.stack || err.message || err)); }
+  ok(!headErr, "人员实体渲染详情头部不崩溃", headErr || "");
+  ok($("[data-det-name]")?.textContent === "小明", "详情头部显示人员名称", $("[data-det-name]")?.textContent);
+  el._detailEntity = "";
+
   // --- 进入取点模式 ---
   $("[data-add-place]").click();
   ok($("[data-pick-hint]").hidden === false, "进入取点模式后提示条显示");

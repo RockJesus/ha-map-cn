@@ -3892,6 +3892,7 @@ class HaCnMapCard extends HTMLElement {
   }
 
   _markerSub(st, all) {
+    if (!st || !st.entity_id) return "";
     const state = String(st.state ?? "").toLowerCase();
     if (OFFLINE_STATES.has(state)) return "离线";
     const a = st.attributes || {};
