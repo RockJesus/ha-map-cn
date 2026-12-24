@@ -3188,7 +3188,7 @@ class HaCnMapCard extends HTMLElement {
     let id = raw;
     try { id = decodeURIComponent(raw); } catch (_) {}
     const st = this._hass.states[id];
-    if (!st || typeof st.attributes.latitude !== "number") return;
+    if (!st || typeof st.attributes?.latitude !== "number") return;
     this._urlApplied = true;
     this.focusEntity(id);
   }
@@ -3231,8 +3231,9 @@ class HaCnMapCard extends HTMLElement {
 
   focusEntity(entityId, zoom) {
     const st = this._hass?.states?.[entityId];
-    if (!st || typeof st.attributes.latitude !== "number") return;
-    let lat = st.attributes.latitude, lng = st.attributes.longitude;
+    if (!st || typeof st.attributes?.latitude !== "number") return;
+    const fa = st.attributes || {};
+    let lat = fa.latitude, lng = fa.longitude;
     // 标记是按底图坐标系画的（高德要 GCJ-02 纠偏），聚焦必须用同一套坐标，
     // 否则飞过去会差 300~500m（v1.0.1 修）
     if (this._basemapShift) [lat, lng] = GCJ.wgs2gcj(lat, lng);
@@ -3346,9 +3347,10 @@ class HaCnMapCard extends HTMLElement {
     const bar = this.shadowRoot.querySelector("[data-det-editbar]");
     if (!bar) return;
     const set = (sel, v) => { const el = this.shadowRoot.querySelector(sel); if (el) el.value = v; };
-    set("[data-det-ename]", st.attributes.friendly_name || "");
-    set("[data-det-eicon]", st.attributes.icon || "");
-    set("[data-det-eradius]", String(Math.round(Number(st.attributes.radius) || 100)));
+    const ea = st.attributes || {};
+    set("[data-det-ename]", ea.friendly_name || "");
+    set("[data-det-eicon]", ea.icon || "");
+    set("[data-det-eradius]", String(Math.round(Number(ea.radius) || 100)));
     const err = this.shadowRoot.querySelector("[data-det-eerr]");
     if (err) { err.hidden = true; err.textContent = ""; }
     bar.dataset.for = id;
@@ -3757,8 +3759,9 @@ class HaCnMapCard extends HTMLElement {
     const circles = [...zoneCircles];
     if (cfg.show_accuracy !== false) {
       states.forEach((s) => {
-        const acc = Number(s.attributes.gps_accuracy);
-        const { latitude, longitude } = s.attributes;
+        const sa = s.attributes || {};
+        const acc = Number(sa.gps_accuracy);
+        const { latitude, longitude } = sa;
         if (!Number.isFinite(acc) || acc <= 0 || latitude == null) return;
         if (s.entity_id.startsWith("zone.")) return;
         let clat = latitude, clng = longitude;
@@ -3852,9 +3855,9 @@ class HaCnMapCard extends HTMLElement {
     });
     // 区域：该区域里有人时计数才有意义
     Object.values(hass.states).forEach((st) => {
-      if (st.entity_id.startsWith("zone.") && !st.attributes.passive) zones.push(st);
+      if (st && st.entity_id.startsWith("zone.") && !st.attributes?.passive) zones.push(st);
     });
-    const hasLoc = (st) => st.attributes.latitude != null;
+    const hasLoc = (st) => st?.attributes?.latitude != null;
     people.sort((a, b) => (hasLoc(b) ? 1 : 0) - (hasLoc(a) ? 1 : 0));
     devices.sort((a, b) => (hasLoc(b) ? 1 : 0) - (hasLoc(a) ? 1 : 0));
     return { people, devices, zones };
@@ -4050,7 +4053,8 @@ class HaCnMapCard extends HTMLElement {
 
     const items = tabs === "people" ? g.people : tabs === "devices" ? g.devices : zones;
     items.forEach((st) => {
-      const name = st.attributes.friendly_name || st.entity_id;
+      const ra = st.attributes || {};
+      const name = ra.friendly_name || st.entity_id;
       if (tabs === "zones") {
         const n = Number(st.state);
         rows.push(mkRow(st, name, Number.isNaN(n) ? "" : `${n} 人在此`, null));
@@ -4063,7 +4067,7 @@ class HaCnMapCard extends HTMLElement {
       else if (st.state === "home") state = "在家";
       else state = st.state;
       const sub = `${state} · ${this._relTime(st.last_updated)}`;
-      rows.push(mkRow(st, name, sub, st.attributes.entity_picture));
+      rows.push(mkRow(st, name, sub, ra.entity_picture));
     });
 
     listEl.innerHTML = rows.length

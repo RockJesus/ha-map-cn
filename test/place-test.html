@@ -84,6 +84,21 @@ try {
   ok($("[data-det-name]")?.textContent === "小明", "详情头部显示人员名称", $("[data-det-name]")?.textContent);
   el._detailEntity = "";
 
+  // v2.1.10 回归：分组/列表/聚焦对缺 attributes 的残缺实体不抛错
+  states["device_tracker.z"] = { entity_id: "device_tracker.z", state: "not_home" };
+  let grpErr = null, grp = null;
+  try { grp = el._listEntries(); } catch (err) { grpErr = String(err && (err.stack || err.message || err)); }
+  ok(!grpErr, "分组概览·残缺设备不崩溃", grpErr || "");
+  ok(Array.isArray(grp?.devices), "设备组返回数组", JSON.stringify(grp?.devices?.map((d) => d.entity_id)));
+  ok(!grp.devices.some((d) => d.entity_id === "device_tracker.z"), "无坐标残缺设备不进设备组", JSON.stringify(grp?.devices?.map((d) => d.entity_id)));
+  let listErr = null;
+  try { el._renderList(); } catch (err) { listErr = String(err && (err.stack || err.message || err)); }
+  ok(!listErr, "渲染概览列表不崩溃", listErr || "");
+  let focusErr = null;
+  try { el.focusEntity("device_tracker.z"); } catch (err) { focusErr = String(err && (err.stack || err.message || err)); }
+  ok(!focusErr, "聚焦残缺实体不崩溃", focusErr || "");
+  delete states["device_tracker.z"];
+
   // --- 进入取点模式 ---
   $("[data-add-place]").click();
   ok($("[data-pick-hint]").hidden === false, "进入取点模式后提示条显示");

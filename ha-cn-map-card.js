@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.9";
+var CARD_VERSION = "2.1.10";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -4711,7 +4711,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     } catch (_) {
     }
     const st = this._hass.states[id];
-    if (!st || typeof st.attributes.latitude !== "number") return;
+    if (!st || typeof st.attributes?.latitude !== "number") return;
     this._urlApplied = true;
     this.focusEntity(id);
   }
@@ -4757,8 +4757,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   }
   focusEntity(entityId, zoom) {
     const st = this._hass?.states?.[entityId];
-    if (!st || typeof st.attributes.latitude !== "number") return;
-    let lat = st.attributes.latitude, lng = st.attributes.longitude;
+    if (!st || typeof st.attributes?.latitude !== "number") return;
+    const fa = st.attributes || {};
+    let lat = fa.latitude, lng = fa.longitude;
     if (this._basemapShift) [lat, lng] = GCJ.wgs2gcj(lat, lng);
     this._engine.setSelected(entityId);
     this._writeSelection(entityId);
@@ -4860,9 +4861,10 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       const el = this.shadowRoot.querySelector(sel);
       if (el) el.value = v;
     };
-    set("[data-det-ename]", st.attributes.friendly_name || "");
-    set("[data-det-eicon]", st.attributes.icon || "");
-    set("[data-det-eradius]", String(Math.round(Number(st.attributes.radius) || 100)));
+    const ea = st.attributes || {};
+    set("[data-det-ename]", ea.friendly_name || "");
+    set("[data-det-eicon]", ea.icon || "");
+    set("[data-det-eradius]", String(Math.round(Number(ea.radius) || 100)));
     const err = this.shadowRoot.querySelector("[data-det-eerr]");
     if (err) {
       err.hidden = true;
@@ -5283,8 +5285,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const circles = [...zoneCircles];
     if (cfg.show_accuracy !== false) {
       states.forEach((s) => {
-        const acc = Number(s.attributes.gps_accuracy);
-        const { latitude, longitude } = s.attributes;
+        const sa = s.attributes || {};
+        const acc = Number(sa.gps_accuracy);
+        const { latitude, longitude } = sa;
         if (!Number.isFinite(acc) || acc <= 0 || latitude == null) return;
         if (s.entity_id.startsWith("zone.")) return;
         let clat = latitude, clng = longitude;
@@ -5360,9 +5363,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       if (id.startsWith("device_tracker.") || id.startsWith("geo_location.")) devices.push(st);
     });
     Object.values(hass.states).forEach((st) => {
-      if (st.entity_id.startsWith("zone.") && !st.attributes.passive) zones.push(st);
+      if (st && st.entity_id.startsWith("zone.") && !st.attributes?.passive) zones.push(st);
     });
-    const hasLoc = (st) => st.attributes.latitude != null;
+    const hasLoc = (st) => st?.attributes?.latitude != null;
     people.sort((a, b) => (hasLoc(b) ? 1 : 0) - (hasLoc(a) ? 1 : 0));
     devices.sort((a, b) => (hasLoc(b) ? 1 : 0) - (hasLoc(a) ? 1 : 0));
     return { people, devices, zones };
@@ -5540,7 +5543,8 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       </ha-list-item-button>`;
     const items = tabs === "people" ? g.people : tabs === "devices" ? g.devices : zones;
     items.forEach((st) => {
-      const name = st.attributes.friendly_name || st.entity_id;
+      const ra = st.attributes || {};
+      const name = ra.friendly_name || st.entity_id;
       if (tabs === "zones") {
         const n = Number(st.state);
         rows.push(mkRow(st, name, Number.isNaN(n) ? "" : `${n} 人在此`, null));
@@ -5553,7 +5557,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       else if (st.state === "home") state = "在家";
       else state = st.state;
       const sub = `${state} · ${this._relTime(st.last_updated)}`;
-      rows.push(mkRow(st, name, sub, st.attributes.entity_picture));
+      rows.push(mkRow(st, name, sub, ra.entity_picture));
     });
     listEl.innerHTML = rows.length ? `<ha-list-base>${rows.join("")}</ha-list-base>` : !hasAny ? `<div class="cmc-empty">地图上还没有可显示的实体</div>` : `<div class="cmc-empty">暂无${{ people: "人员", devices: "设备", zones: "区域" }[tabs]}</div>`;
     listEl.querySelectorAll("[data-entity]").forEach((b) => {
@@ -6023,4 +6027,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.9 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.10 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
