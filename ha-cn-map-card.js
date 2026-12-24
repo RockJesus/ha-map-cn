@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.7";
+var CARD_VERSION = "2.1.8";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1661,6 +1661,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     this._isBleed = false;
     this._layout = LAYOUT.COMPACT;
     this._picking = false;
+    this._detailEntity = "";
     this._pickDraft = null;
     this._geoCands = [];
     this._geoTimer = null;
@@ -4806,7 +4807,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     nameEl.textContent = st.attributes.friendly_name || this._detailEntity;
     const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
     if (occEl2) {
-      if (this._detailEntity.startsWith("zone.")) {
+      if (this._detailEntity && this._detailEntity.startsWith("zone.")) {
         const names = Object.values(this._hass?.states || {}).filter((x) => x && x.state === this._detailEntity).map((x) => x.attributes?.friendly_name || x.entity_id);
         occEl2.innerHTML = names.length ? `当前在区域内：<b>${names.map((n) => escapeHtml(n)).join("、")}</b>` : "当前区域里没有人";
         occEl2.hidden = false;
@@ -4816,7 +4817,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     }
     const rel = this._relTime(st.last_updated || st.last_changed);
     let state;
-    if (this._detailEntity.startsWith("zone.")) {
+    if (this._detailEntity && this._detailEntity.startsWith("zone.")) {
       const n = Number(st.state);
       state = Number.isNaN(n) ? "" : `${n} 人在此`;
     } else if (OFFLINE_STATES.has(String(st.state).toLowerCase())) {
@@ -4833,7 +4834,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     }
     if (setEl) setEl.hidden = !this._hass?.user?.is_admin;
     const delEl = this.shadowRoot.querySelector("[data-det-del]");
-    const isZoneEnt = this._detailEntity.startsWith("zone.") && this._detailEntity !== "zone.home";
+    const isZoneEnt = this._detailEntity && this._detailEntity.startsWith("zone.") && this._detailEntity !== "zone.home";
     if (delEl) delEl.hidden = !(isZoneEnt && this._hass?.user?.is_admin);
     const editEl = this.shadowRoot.querySelector("[data-det-edit]");
     if (editEl) editEl.hidden = !(isZoneEnt && this._hass?.user?.is_admin);
@@ -5416,7 +5417,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     if (state === "not_home") {
       const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
       if (occEl2) {
-        if (this._detailEntity.startsWith("zone.")) {
+        if (this._detailEntity && this._detailEntity.startsWith("zone.")) {
           const names = Object.values(this._hass?.states || {}).filter((x) => x && x.state === this._detailEntity).map((x) => x.attributes?.friendly_name || x.entity_id);
           occEl2.innerHTML = names.length ? `当前在区域内：<b>${names.map((n) => escapeHtml(n)).join("、")}</b>` : "当前区域里没有人";
           occEl2.hidden = false;
@@ -6021,4 +6022,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.7 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.8 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

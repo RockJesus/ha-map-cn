@@ -58,6 +58,7 @@ class HaCnMapCard extends HTMLElement {
     this._isBleed = false;
     this._layout = LAYOUT.COMPACT; // 布局初值，_render 时由 _resolveLayout 重算
     this._picking = false;    // 取点模式：点地图选定新建地点的坐标
+    this._detailEntity = "";  // 当前打开详情的实体（未打开为空串，避免 undefined.startsWith 崩）
     this._pickDraft = null;   // {lat,lng}：已选定的 WGS84 坐标（等用户填名称/半径）
     this._geoCands = [];      // 最近一次地址查询的候选（按高德返回顺序，最多 5 条）
     this._geoTimer = null;    // 地址输入防抖
@@ -3294,7 +3295,7 @@ class HaCnMapCard extends HTMLElement {
     // zone 详情：谁正在这个区域里（人员/设备 state 直接等于 zone 实体 id）
     const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
     if (occEl2) {
-      if (this._detailEntity.startsWith("zone.")) {
+      if (this._detailEntity && this._detailEntity.startsWith("zone.")) {
         const names = Object.values(this._hass?.states || {})
           .filter((x) => x && x.state === this._detailEntity)
           .map((x) => x.attributes?.friendly_name || x.entity_id);
@@ -3308,7 +3309,7 @@ class HaCnMapCard extends HTMLElement {
     }
     const rel = this._relTime(st.last_updated || st.last_changed);
     let state;
-    if (this._detailEntity.startsWith("zone.")) {
+    if (this._detailEntity && this._detailEntity.startsWith("zone.")) {
       const n = Number(st.state);
       state = Number.isNaN(n) ? "" : `${n} 人在此`;
     } else if (OFFLINE_STATES.has(String(st.state).toLowerCase())) {
@@ -3327,7 +3328,7 @@ class HaCnMapCard extends HTMLElement {
     if (setEl) setEl.hidden = !this._hass?.user?.is_admin;
     // 删除地点：只对「非家的 zone」显示（zone.home 是核心区域，不能删）
     const delEl = this.shadowRoot.querySelector("[data-det-del]");
-    const isZoneEnt = this._detailEntity.startsWith("zone.") && this._detailEntity !== "zone.home";
+    const isZoneEnt = this._detailEntity && this._detailEntity.startsWith("zone.") && this._detailEntity !== "zone.home";
     if (delEl) delEl.hidden = !(isZoneEnt && this._hass?.user?.is_admin);
     const editEl = this.shadowRoot.querySelector("[data-det-edit]");
     if (editEl) editEl.hidden = !(isZoneEnt && this._hass?.user?.is_admin);
@@ -3912,7 +3913,7 @@ class HaCnMapCard extends HTMLElement {
       // zone 详情：谁正在这个区域里（人员/设备 state 直接等于 zone 实体 id）
     const occEl2 = this.shadowRoot.querySelector("[data-det-occ-list]");
     if (occEl2) {
-      if (this._detailEntity.startsWith("zone.")) {
+      if (this._detailEntity && this._detailEntity.startsWith("zone.")) {
         const names = Object.values(this._hass?.states || {})
           .filter((x) => x && x.state === this._detailEntity)
           .map((x) => x.attributes?.friendly_name || x.entity_id);

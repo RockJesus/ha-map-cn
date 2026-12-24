@@ -52,6 +52,13 @@ try {
   ok(!!$("[data-add-place]"), "工具栏出现「添加地点」按钮");
   ok(!!$("[data-place]") && $("[data-place]").hidden === true, "表单默认隐藏");
 
+  // v2.1.8 回归：未打开详情时 _markerSub 不得因 _detailEntity 是 undefined 崩溃
+  ok(el._detailEntity === "", "详情实体初始化为空串");
+  let subErr = null, subTxt = "";
+  try { subTxt = el._markerSub(states["person.a"], Object.values(states)); } catch (e) { subErr = String(e && (e.stack || e.message || e)); }
+  ok(!subErr, "未打开详情取副标题不崩溃", subErr || "");
+  ok(typeof subTxt === "string", "副标题返回字符串", subTxt);
+
   // --- 进入取点模式 ---
   $("[data-add-place]").click();
   ok($("[data-pick-hint]").hidden === false, "进入取点模式后提示条显示");
