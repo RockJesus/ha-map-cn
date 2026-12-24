@@ -339,7 +339,8 @@ class HaCnMapCardEditor extends HTMLElement {
       })
       .sort()
       .map((id) => {
-        const n = states[id].attributes.friendly_name || id;
+        const a = states[id]?.attributes || {};
+        const n = a.friendly_name || id;
         return `<option value="${escapeAttr(id)}">${escapeHtml(n)} (${escapeHtml(id)})</option>`;
       });
     sel.innerHTML = opts.length ? opts.join("") : `<option value="">（没有匹配的实体）</option>`;

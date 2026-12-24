@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.10";
+var CARD_VERSION = "2.1.11";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -5378,6 +5378,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const mode = conf?.label_mode || cfg.label_mode || "name";
     if (mode === "none") return "";
     if (mode === "state") {
+      const sa = st.attributes || {};
       const raw = String(st.state ?? "");
       if (!raw || raw === "unknown" || raw === "unavailable") return name;
       let v = raw, formatted = false;
@@ -5388,12 +5389,12 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
         }
       } catch (_) {
       }
-      const unit = conf?.unit || st.attributes.unit_of_measurement || "";
+      const unit = conf?.unit || sa.unit_of_measurement || "";
       return !formatted && unit && /^[\d.,+-]+$/.test(v) ? `${v} ${unit}` : v;
     }
     if (mode === "attribute") {
       const attr = conf?.attribute;
-      const raw = attr ? st.attributes[attr] : null;
+      const raw = attr ? (st.attributes || {})[attr] : null;
       if (raw == null || raw === "") return name;
       const unit = conf?.unit || (attr === "battery" ? "%" : "");
       return unit ? `${raw} ${unit}` : String(raw);
@@ -5925,7 +5926,8 @@ var HaCnMapCardEditor = class extends HTMLElement {
       if (a?.latitude == null || a?.longitude == null) return false;
       return filter ? id.startsWith(filter) : true;
     }).sort().map((id) => {
-      const n = states[id].attributes.friendly_name || id;
+      const a = states[id]?.attributes || {};
+      const n = a.friendly_name || id;
       return `<option value="${escapeAttr(id)}">${escapeHtml(n)} (${escapeHtml(id)})</option>`;
     });
     sel.innerHTML = opts.length ? opts.join("") : `<option value="">（没有匹配的实体）</option>`;
@@ -6027,4 +6029,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.10 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.11 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

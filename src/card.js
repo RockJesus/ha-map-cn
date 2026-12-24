@@ -3871,6 +3871,7 @@ class HaCnMapCard extends HTMLElement {
     const mode = conf?.label_mode || cfg.label_mode || "name";
     if (mode === "none") return "";
     if (mode === "state") {
+      const sa = st.attributes || {};
       const raw = String(st.state ?? "");
       if (!raw || raw === "unknown" || raw === "unavailable") return name;
       // 官方规范要求用 hass.formatEntityState 而不是原始状态（能拿到"在家"/"45 km/h"这类本地化文本）
@@ -3881,12 +3882,12 @@ class HaCnMapCard extends HTMLElement {
           formatted = v !== raw;
         }
       } catch (_) {}
-      const unit = conf?.unit || st.attributes.unit_of_measurement || "";
+      const unit = conf?.unit || sa.unit_of_measurement || "";
       return !formatted && unit && /^[\d.,+-]+$/.test(v) ? `${v} ${unit}` : v;
     }
     if (mode === "attribute") {
       const attr = conf?.attribute;
-      const raw = attr ? st.attributes[attr] : null;
+      const raw = attr ? (st.attributes || {})[attr] : null;
       if (raw == null || raw === "") return name;
       const unit = conf?.unit || (attr === "battery" ? "%" : "");
       return unit ? `${raw} ${unit}` : String(raw);
