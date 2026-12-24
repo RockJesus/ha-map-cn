@@ -744,6 +744,24 @@ try {
   ok(getComputedStyle(tcard2.querySelector("[data-lock]")).display === "none", "极矮时「锁定家位置」隐藏");
   delete tcard2.clientHeight;
   ok(!!tcard.querySelector("[data-add-place]"), "矮卡片里也有「添加地点」按钮");
+
+  // --- v2.1.12 编辑器实体选择回归 ---
+  states["person.b"] = { entity_id: "person.b", state: "home", attributes: { latitude: 39.96, longitude: 116.46 } }; // 缺 friendly_name
+  states["device_tracker.z"] = { entity_id: "device_tracker.z", state: "not_home" }; // 无坐标、无 attributes
+  const ed = document.createElement("ha-cn-map-card-editor");
+  ed.hass = hass;
+  ed.setConfig({ type: "custom:ha-cn-map-card", show_all: true });
+  document.getElementById("host").appendChild(ed);
+  ed._refreshEntityPicker();
+  const opts = ed.shadowRoot.querySelector("[data-pickentity]").innerHTML;
+  ok(opts.includes("小明"), "编辑器下拉含带名称实体", opts);
+  ok(opts.includes("person.b"), "缺名称实体回退显示 entity_id", opts);
+  ok(!opts.includes("device_tracker.z"), "无坐标实体不进编辑器下拉", opts);
+  ed.setConfig({ type: "custom:ha-cn-map-card", entities: ["person.b", "device_tracker.z"] });
+  const entHost = ed.shadowRoot.querySelector("[data-ents]");
+  ok(entHost.innerHTML.includes("person.b"), "已选实体行缺名称时回退显示 id", entHost.innerHTML);
+  delete states["person.b"];
+  delete states["device_tracker.z"];
 } catch (e) {
   lines.push(`FAIL 运行异常 :: ${e && e.stack ? e.stack : e}`);
 }
