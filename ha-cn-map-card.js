@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.19";
+var CARD_VERSION = "2.1.20";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1672,6 +1672,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     this._cmpMode = "sensor";
     this._cmpHeading = null;
     this._cmpPermTried = false;
+    this._cmpPermDenied = false;
     this._onOrientation = null;
     this.addEventListener("keydown", this._onKeyBleed = (e) => {
       if (e.key === "Escape" && this.classList.contains("cmc-bleed")) {
@@ -4256,7 +4257,8 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       b.classList.toggle("is-on", b.dataset.cmpMode === this._cmpMode);
     });
     const note = this.shadowRoot.querySelector("[data-cmp-note]");
-    if (useSensor && heading == null) note.textContent = "未取到手机朝向，已按北向朝上显示";
+    if (this._cmpPermDenied) note.textContent = "朝向权限被拒绝，已按北向朝上显示";
+    else if (useSensor && heading == null) note.textContent = "未取到手机朝向，已按北向朝上显示";
     else note.textContent = heading == null ? "连线是直线距离；北向朝上，箭头指向目标" : "箭头跟随手机朝向转动，指向目标";
     if (useSensor) {
       this._attachOrientation();
@@ -4272,12 +4274,15 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     try {
       const res = await DeviceOrientationEvent.requestPermission();
       if (res !== "granted") {
+        this._cmpPermDenied = true;
         this._cmpMode = "north";
         this._renderCompass();
         return false;
       }
+      this._cmpPermDenied = false;
       return true;
     } catch {
+      this._cmpPermDenied = true;
       this._cmpMode = "north";
       this._renderCompass();
       return false;
@@ -4572,9 +4577,28 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   }
   /* 浏览器定位：取当前设备 WGS84 坐标，填到家并同步到 zone.home。
      需用户在浏览器弹窗里授权；拒绝/不可用时给出提示，不静默回退到 IP 定位。 */
-  _locateHome() {
+  /* 浏览器位置权限状态：granted / denied / prompt / unsupported；
+     Permissions API 不可用时按 prompt 处理（调用定位时浏览器再询问）。 */
+  async _geoPermissionState() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return "unsupported";
+    if (navigator.permissions && typeof navigator.permissions.query === "function") {
+      try {
+        const p = await navigator.permissions.query({ name: "geolocation" });
+        return p.state || "prompt";
+      } catch {
+        return "prompt";
+      }
+    }
+    return "prompt";
+  }
+  async _locateHome() {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       this._setLocationHint("当前环境不支持浏览器定位，请手动填经纬度");
+      return;
+    }
+    const state = await this._geoPermissionState();
+    if (state === "denied") {
+      this._setLocationHint("定位被拒绝，请在浏览器站点设置里允许位置权限后重试");
       return;
     }
     this._setLocationHint("正在获取位置…");
@@ -6287,4 +6311,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.19 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.20 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

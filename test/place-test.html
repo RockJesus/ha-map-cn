@@ -151,7 +151,19 @@ try {
   el._cmpPermTried = false;
   const okDenied = await el._ensureOrientationPermission();
   ok(okDenied === false && el._cmpMode === "north", "权限 denied 退回北向", el._cmpMode);
+  ok(el._cmpPermDenied === true, "记录朝向权限被拒绝", "");
   globalThis.DeviceOrientationEvent = origDO;
+
+  // v2.1.19：定位权限状态统一读取
+  const origPerm = navigator.permissions;
+  Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied" }) } });
+  const geoState = await el._geoPermissionState();
+ ok(geoState === "denied", "Permissions API 读取定位被拒绝", geoState);
+  await el._locateHome();
+  const geoHint = ($("[data-geo-hint]")?.textContent || "") + " " + ($("[data-onboard-msg]")?.textContent || "");
+  ok(/拒绝/.test(geoHint), "定位被拒绝给出明确提示", geoHint);
+  Object.defineProperty(navigator, "permissions", { configurable: true, value: origPerm });
+
   el._cmpMode = "sensor";
   el._showDetail("zone.home");
   ok($("[data-compass]").hidden === true, "区域详情隐藏罗盘", "");
