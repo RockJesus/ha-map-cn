@@ -141,9 +141,15 @@ try {
   ok(el._cmpMode === "sensor", "切回指南针模式", el._cmpMode);
   el._showDetail("zone.home");
   ok($("[data-compass]").hidden === true, "区域详情隐藏罗盘", "");
+  // v2.1.17：无坐标/离线显示空态提示，而不是整块隐藏
   states["device_tracker.dead"] = { entity_id: "device_tracker.dead", state: "not_home" };
   el._showDetail("device_tracker.dead");
-  ok($("[data-compass]").hidden === true, "无坐标实体隐藏罗盘", "");
+  ok($("[data-compass]").hidden === false, "无坐标实体仍显示罗盘空态", "");
+  ok($("[data-compass]").classList.contains("is-empty"), "无坐标罗盘进入空态样式", "");
+  ok(/没有位置坐标/.test($("[data-cmp-empty]").textContent), "空态写出无坐标提示", $("[data-cmp-empty]").textContent);
+  states["device_tracker.dead"].state = "unavailable";
+  el._showDetail("device_tracker.dead");
+  ok(/离线/.test($("[data-cmp-empty]").textContent), "离线实体写出离线提示", $("[data-cmp-empty]").textContent);
   delete states["device_tracker.dead"];
   el._detailEntity = "";
   el._renderList();

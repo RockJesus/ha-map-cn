@@ -1115,6 +1115,10 @@ class HaCnMapCard extends HTMLElement {
         .cmc-cmp-mode { border:1px solid var(--cmc-divider); background:var(--cmc-surface); color:var(--cmc-sub); border-radius:999px; padding:6px 14px; font-size:12.5px; cursor:pointer; font-family:inherit; }
         .cmc-cmp-mode.is-on { border-color:var(--primary-color,#03a9f4); color:var(--primary-color,#03a9f4); }
         .cmc-cmp-note { font-size:11.5px; color:var(--cmc-sub); text-align:center; line-height:1.5; min-height:16px; }
+        .cmc-compass.is-empty .cmc-cmp-top,
+        .cmc-compass.is-empty .cmc-cmp-dial,
+        .cmc-compass.is-empty .cmc-cmp-modes { display:none; }
+        .cmc-cmp-empty { font-size:12.5px; color:var(--cmc-sub); text-align:center; padding:6px 0; }
 
         /* ================= 设置面板（复用同一容器） ================= */
         .cmc-set-b { flex:1; min-height:0; overflow-y:auto; padding:4px 14px 14px; display:flex; flex-direction:column; gap:12px; }
@@ -1429,6 +1433,7 @@ class HaCnMapCard extends HTMLElement {
                 <button type="button" class="cmc-cmp-mode" data-cmp-mode="north">北向朝上</button>
               </div>
               <div class="cmc-cmp-note" data-cmp-note></div>
+              <div class="cmc-cmp-empty" data-cmp-empty hidden></div>
             </div>
             <div class="cmc-act">
               <div class="cmc-act-h">
@@ -2688,13 +2693,20 @@ class HaCnMapCard extends HTMLElement {
     const st = this._hass?.states?.[this._detailEntity];
     const target = this._coordOf(st);
     const isZone = this._detailEntity.startsWith("zone.");
-    if (!target || isZone || OFFLINE_STATES.has(String(st?.state || "").toLowerCase())) {
-      box.hidden = true;
+    const emptyEl = box.querySelector("[data-cmp-empty]");
+    const showEmpty = (msg) => {
+      box.hidden = false;
+      box.classList.add("is-empty");
+      if (emptyEl) { emptyEl.hidden = false; emptyEl.textContent = msg; }
       this._detachOrientation();
-      return;
-    }
+    };
+    if (isZone) { box.hidden = true; this._detachOrientation(); return; }
+    if (OFFLINE_STATES.has(String(st?.state || "").toLowerCase())) { showEmpty("实体离线，暂时无法显示罗盘"); return; }
+    if (!target) { showEmpty("该实体当前没有位置坐标，无法显示罗盘"); return; }
     const self = this._selfPointRef(this._detailEntity);
-    if (!self) { box.hidden = true; this._detachOrientation(); return; }
+    if (!self) { showEmpty("未找到可作为原点的人/设备位置"); return; }
+    box.classList.remove("is-empty");
+    if (emptyEl) emptyEl.hidden = true;
     box.hidden = false;
     const m = this._haversine(self, target);
     const theta = this._bearingDeg(self, target);
