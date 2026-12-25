@@ -1118,7 +1118,8 @@ class HaCnMapCard extends HTMLElement {
         .cmc-compass.is-empty .cmc-cmp-top,
         .cmc-compass.is-empty .cmc-cmp-dial,
         .cmc-compass.is-empty .cmc-cmp-modes { display:none; }
-        .cmc-cmp-empty { font-size:12.5px; color:var(--cmc-sub); text-align:center; padding:6px 0; }
+        .cmc-cmp-empty { display:flex; align-items:center; justify-content:center; gap:8px; font-size:12.5px; color:var(--cmc-sub); text-align:center; padding:6px 0; }
+        .cmc-cmp-empty svg { width:18px; height:18px; fill:currentColor; flex:0 0 auto; }
 
         /* ================= 设置面板（复用同一容器） ================= */
         .cmc-set-b { flex:1; min-height:0; overflow-y:auto; padding:4px 14px 14px; display:flex; flex-direction:column; gap:12px; }
@@ -1433,7 +1434,7 @@ class HaCnMapCard extends HTMLElement {
                 <button type="button" class="cmc-cmp-mode" data-cmp-mode="north">北向朝上</button>
               </div>
               <div class="cmc-cmp-note" data-cmp-note></div>
-              <div class="cmc-cmp-empty" data-cmp-empty hidden></div>
+              <div class="cmc-cmp-empty" data-cmp-empty hidden><svg viewBox="0 0 24 24"><path d="${ICONS.alert}"/></svg><span></span></div>
             </div>
             <div class="cmc-act">
               <div class="cmc-act-h">
@@ -2697,7 +2698,12 @@ class HaCnMapCard extends HTMLElement {
     const showEmpty = (msg) => {
       box.hidden = false;
       box.classList.add("is-empty");
-      if (emptyEl) { emptyEl.hidden = false; emptyEl.textContent = msg; }
+      if (emptyEl) {
+        emptyEl.hidden = false;
+        const span = emptyEl.querySelector("span");
+        if (span) span.textContent = msg;
+        else emptyEl.textContent = msg;
+      }
       this._detachOrientation();
     };
     if (isZone) { box.hidden = true; this._detachOrientation(); return; }

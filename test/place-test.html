@@ -147,6 +147,7 @@ try {
   ok($("[data-compass]").hidden === false, "无坐标实体仍显示罗盘空态", "");
   ok($("[data-compass]").classList.contains("is-empty"), "无坐标罗盘进入空态样式", "");
   ok(/没有位置坐标/.test($("[data-cmp-empty]").textContent), "空态写出无坐标提示", $("[data-cmp-empty]").textContent);
+  ok(!!$("[data-cmp-empty] svg"), "空态带状态图标", "");
   states["device_tracker.dead"].state = "unavailable";
   el._showDetail("device_tracker.dead");
   ok(/离线/.test($("[data-cmp-empty]").textContent), "离线实体写出离线提示", $("[data-cmp-empty]").textContent);

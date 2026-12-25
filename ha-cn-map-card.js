@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.17";
+var CARD_VERSION = "2.1.18";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -126,7 +126,8 @@ var ICONS = {
   fullscreenExit: "M5,16H8V19H10V16A2,2 0 0,0 8,14H5V16M16,16V19H14V16A2,2 0 0,1 16,14H19V16H16M10,5V8A2,2 0 0,1 8,10H5V8H8V5H10M14,5H16V8H19V10H16A2,2 0 0,1 14,8V5Z",
   people: "M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11C9.66,11 11,9.66 11,8C11,6.34 9.66,5 8,5C6.34,5 5,6.34 5,8C5,9.66 6.34,11 8,11M16,11C17.66,11 19,9.66 19,8C19,6.34 17.66,5 16,5C14.34,5 13,6.34 13,8C13,9.66 14.34,11 16,11Z",
   lock: "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10A2,2 0 0,1 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z",
-  lockOpen: "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10A2,2 0 0,1 6,8H7V6A5,5 0 0,1 17.71,3.71L16.3,5.12A3,3 0 0,0 9,6V8H18V10H6V20H18V10H20V8H18Z"
+  lockOpen: "M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10A2,2 0 0,1 6,8H7V6A5,5 0 0,1 17.71,3.71L16.3,5.12A3,3 0 0,0 9,6V8H18V10H6V20H18V10H20V8H18Z",
+  alert: "M12,20A2,2 0 0,0 14,18A2,2 0 0,0 12,16A2,2 0 0,0 10,18A2,2 0 0,0 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,7A1,1 0 0,1 13,8V13A1,1 0 0,1 12,14A1,1 0 0,1 11,13V8A1,1 0 0,1 12,7Z"
 };
 var BASEMAPS = {
   amap: {
@@ -2669,7 +2670,8 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
         .cmc-compass.is-empty .cmc-cmp-top,
         .cmc-compass.is-empty .cmc-cmp-dial,
         .cmc-compass.is-empty .cmc-cmp-modes { display:none; }
-        .cmc-cmp-empty { font-size:12.5px; color:var(--cmc-sub); text-align:center; padding:6px 0; }
+        .cmc-cmp-empty { display:flex; align-items:center; justify-content:center; gap:8px; font-size:12.5px; color:var(--cmc-sub); text-align:center; padding:6px 0; }
+        .cmc-cmp-empty svg { width:18px; height:18px; fill:currentColor; flex:0 0 auto; }
 
         /* ================= 设置面板（复用同一容器） ================= */
         .cmc-set-b { flex:1; min-height:0; overflow-y:auto; padding:4px 14px 14px; display:flex; flex-direction:column; gap:12px; }
@@ -2984,7 +2986,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
                 <button type="button" class="cmc-cmp-mode" data-cmp-mode="north">北向朝上</button>
               </div>
               <div class="cmc-cmp-note" data-cmp-note></div>
-              <div class="cmc-cmp-empty" data-cmp-empty hidden></div>
+              <div class="cmc-cmp-empty" data-cmp-empty hidden><svg viewBox="0 0 24 24"><path d="${ICONS.alert}"/></svg><span></span></div>
             </div>
             <div class="cmc-act">
               <div class="cmc-act-h">
@@ -4199,7 +4201,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       box.classList.add("is-empty");
       if (emptyEl) {
         emptyEl.hidden = false;
-        emptyEl.textContent = msg;
+        const span = emptyEl.querySelector("span");
+        if (span) span.textContent = msg;
+        else emptyEl.textContent = msg;
       }
       this._detachOrientation();
     };
@@ -6270,4 +6274,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.17 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.18 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
