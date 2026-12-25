@@ -799,6 +799,17 @@ try {
   ed.setConfig({ type: "custom:ha-cn-map-card", entities: ["person.b", "device_tracker.z"] });
   const entHost = ed.shadowRoot.querySelector("[data-ents]");
   ok(entHost.innerHTML.includes("person.b"), "已选实体行缺名称时回退显示 id", entHost.innerHTML);
+  // v2.1.15 编辑器：罗盘原点下拉
+  const selfSel = ed.shadowRoot.querySelector('[data-k="self_entity"]');
+  ok(!!selfSel, "编辑器出现罗盘原点下拉");
+  ok(selfSel.innerHTML.includes("自动"), "原点下拉含自动选项");
+  ok(selfSel.innerHTML.includes("device_tracker.car"), "原点下拉含带坐标设备", selfSel.innerHTML);
+  ok(!selfSel.innerHTML.includes("device_tracker.z"), "无坐标实体不进原点下拉");
+  ed.setConfig({ self_entity: "device_tracker.car" });
+  ok(selfSel.value === "device_tracker.car", "回填已选罗盘原点", selfSel.value);
+  selfSel.value = "";
+  selfSel.dispatchEvent(new Event("change", { bubbles: true }));
+  ok(ed._config.self_entity === undefined, "清空原点后删除配置键", JSON.stringify(ed._config));
   delete states["person.b"];
   delete states["device_tracker.z"];
 } catch (e) {

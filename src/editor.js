@@ -235,6 +235,12 @@ class HaCnMapCardEditor extends HTMLElement {
           </div>
         </div>
 
+        <div class="row">
+          <label class="t">罗盘原点（找车/找人时的「我」，可选）</label>
+          <select data-k="self_entity"></select>
+          <div class="hint">留空自动取第一个有坐标的人/设备，兜底家；罗盘箭头从这个实体指向目标。</div>
+        </div>
+
         <div class="row" data-hide-when="fit_entities">
           <label class="t">默认缩放级别</label>
           <input type="number" data-k="default_zoom" min="1" max="19" step="1">
@@ -344,6 +350,28 @@ class HaCnMapCardEditor extends HTMLElement {
         return `<option value="${escapeAttr(id)}">${escapeHtml(n)} (${escapeHtml(id)})</option>`;
       });
     sel.innerHTML = opts.length ? opts.join("") : `<option value="">（没有匹配的实体）</option>`;
+    this._refreshSelfPicker();
+  }
+
+  /* 罗盘原点下拉：自动 + 所有带坐标实体 */
+  _refreshSelfPicker() {
+    const sel = this.shadowRoot.querySelector('[data-k="self_entity"]');
+    if (!sel || !this._hass) return;
+    const states = this._hass.states || {};
+    const opts = Object.keys(states)
+      .filter((id) => {
+        const a = states[id]?.attributes;
+        return a?.latitude != null && a?.longitude != null;
+      })
+      .sort()
+      .map((id) => {
+        const a = states[id]?.attributes || {};
+        const n = a.friendly_name || id;
+        return `<option value="${escapeAttr(id)}">${escapeHtml(n)} (${escapeHtml(id)})</option>`;
+      });
+    const cur = this._config.self_entity || "";
+    sel.innerHTML = `<option value="">自动（首个有坐标的人/设备）</option>` + opts.join("");
+    sel.value = cur;
   }
 
   _renderEntities() {
@@ -406,7 +434,8 @@ class HaCnMapCardEditor extends HTMLElement {
         // 下列开关缺省时默认开启，与卡片运行时默认值保持一致
         el.checked = c[k] === undefined ? ["show_all", "show_zones", "show_zone_radius", "dedupe_trackers", "respect_hidden", "fit_zones", "show_cluster", "fit_entities", "show_status", "show_accuracy"].includes(k) : !!c[k];
       } else if (el.tagName === "SELECT") {
-        el.value = k === "layout" ? (c[k] || "auto")
+        el.value = k === "self_entity" ? (c[k] || "")
+          : k === "layout" ? (c[k] || "auto")
           : k === "theme_mode" ? (c[k] || "auto")
           : k === "label_mode" ? (c[k] || "name")
           : String(c[k] === undefined ? 0 : c[k]);

@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.14";
+var CARD_VERSION = "2.1.15";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -6021,6 +6021,12 @@ var HaCnMapCardEditor = class extends HTMLElement {
           </div>
         </div>
 
+        <div class="row">
+          <label class="t">罗盘原点（找车/找人时的「我」，可选）</label>
+          <select data-k="self_entity"></select>
+          <div class="hint">留空自动取第一个有坐标的人/设备，兜底家；罗盘箭头从这个实体指向目标。</div>
+        </div>
+
         <div class="row" data-hide-when="fit_entities">
           <label class="t">默认缩放级别</label>
           <input type="number" data-k="default_zoom" min="1" max="19" step="1">
@@ -6117,6 +6123,24 @@ var HaCnMapCardEditor = class extends HTMLElement {
       return `<option value="${escapeAttr(id)}">${escapeHtml(n)} (${escapeHtml(id)})</option>`;
     });
     sel.innerHTML = opts.length ? opts.join("") : `<option value="">（没有匹配的实体）</option>`;
+    this._refreshSelfPicker();
+  }
+  /* 罗盘原点下拉：自动 + 所有带坐标实体 */
+  _refreshSelfPicker() {
+    const sel = this.shadowRoot.querySelector('[data-k="self_entity"]');
+    if (!sel || !this._hass) return;
+    const states = this._hass.states || {};
+    const opts = Object.keys(states).filter((id) => {
+      const a = states[id]?.attributes;
+      return a?.latitude != null && a?.longitude != null;
+    }).sort().map((id) => {
+      const a = states[id]?.attributes || {};
+      const n = a.friendly_name || id;
+      return `<option value="${escapeAttr(id)}">${escapeHtml(n)} (${escapeHtml(id)})</option>`;
+    });
+    const cur = this._config.self_entity || "";
+    sel.innerHTML = `<option value="">自动（首个有坐标的人/设备）</option>` + opts.join("");
+    sel.value = cur;
   }
   _renderEntities() {
     const host = this.shadowRoot.querySelector("[data-ents]");
@@ -6172,7 +6196,7 @@ var HaCnMapCardEditor = class extends HTMLElement {
       if (el.type === "checkbox") {
         el.checked = c[k] === void 0 ? ["show_all", "show_zones", "show_zone_radius", "dedupe_trackers", "respect_hidden", "fit_zones", "show_cluster", "fit_entities", "show_status", "show_accuracy"].includes(k) : !!c[k];
       } else if (el.tagName === "SELECT") {
-        el.value = k === "layout" ? c[k] || "auto" : k === "theme_mode" ? c[k] || "auto" : k === "label_mode" ? c[k] || "name" : String(c[k] === void 0 ? 0 : c[k]);
+        el.value = k === "self_entity" ? c[k] || "" : k === "layout" ? c[k] || "auto" : k === "theme_mode" ? c[k] || "auto" : k === "label_mode" ? c[k] || "name" : String(c[k] === void 0 ? 0 : c[k]);
       } else {
         el.value = c[k] === void 0 ? el.dataset.k === "height" ? 360 : "" : c[k];
       }
@@ -6215,4 +6239,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.14 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.15 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
