@@ -164,6 +164,22 @@ try {
   ok(/拒绝/.test(geoHint), "定位被拒绝给出明确提示", geoHint);
   Object.defineProperty(navigator, "permissions", { configurable: true, value: origPerm });
 
+  // v2.1.20：罗盘方位角源仲裁与环形平滑
+  ok(el._headingFromOrientation({ webkitCompassHeading: 45 }) === 45, "iOS 罗盘角直接采用");
+  ok(el._headingFromOrientation({ alpha: 90, absolute: true }) === 270, "绝对 alpha 换算方位角");
+  ok(el._headingFromOrientation({ alpha: 90, absolute: false }) === null, "相对 alpha 不采用");
+  el._cmpHeading = null;
+  ok(el._smoothHeading(10) === 10, "首个采样直通");
+  el._cmpHeading = 10;
+  const sm1 = el._smoothHeading(14);
+  ok(Math.abs(sm1 - 11.6) < 0.01, "小变化按系数平滑", sm1.toFixed(2));
+  el._cmpHeading = 350;
+  const sm2 = el._smoothHeading(5);
+  ok(Math.abs(sm2 - 356) < 0.01, "跨 0/360 接缝平滑", sm2.toFixed(2));
+  el._cmpHeading = 10;
+  ok(el._smoothHeading(80) === 80, "大跳变直通不拖尾", el._smoothHeading(80));
+  el._cmpHeading = null;
+
   el._cmpMode = "sensor";
   el._showDetail("zone.home");
   ok($("[data-compass]").hidden === true, "区域详情隐藏罗盘", "");

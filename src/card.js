@@ -68,6 +68,7 @@ class HaCnMapCard extends HTMLElement {
     // 找车罗盘：模式（sensor=跟随手机朝向 / north=北向朝上）、最近一次设备朝向角、朝向监听回调
     this._cmpMode = "sensor";
     this._cmpHeading = null;
+    this._cmpAbsSeen = false;
     this._cmpPermTried = false;
     this._cmpPermDenied = false;
     this._onOrientation = null;
@@ -2767,13 +2768,33 @@ class HaCnMapCard extends HTMLElement {
     }
   }
 
+  /* 从朝向事件取绝对方位角（0=正北顺时针）；相对参考系的 alpha 随姿态漂移，不采用 */
+  _headingFromOrientation(e) {
+    if (typeof e.webkitCompassHeading === "number") return e.webkitCompassHeading;
+    if (typeof e.alpha !== "number") return null;
+    if (e.absolute === true || e.type === "deviceorientationabsolute") return (360 - e.alpha) % 360;
+    return null;
+  }
+
+  /* 环形平滑：绕开 0/360 接缝；大跳变（丢包/翻转）直接采用，不拖尾 */
+  _smoothHeading(h) {
+    const prev = this._cmpHeading;
+    if (prev == null || !Number.isFinite(prev)) return h;
+    const delta = ((h - prev + 540) % 360) - 180;
+    if (Math.abs(delta) > 45) return h;
+    return (prev + delta * 0.4 + 360) % 360;
+  }
+
   _attachOrientation() {
     if (this._onOrientation || typeof window === "undefined" || !window.addEventListener) return;
     this._onOrientation = (e) => {
-      let h = null;
-      if (typeof e.webkitCompassHeading === "number") h = e.webkitCompassHeading;
-      else if (typeof e.alpha === "number") h = (360 - e.alpha) % 360;
-      if (Number.isFinite(h)) { this._cmpHeading = h; this._renderCompass(); }
+      const h = this._headingFromOrientation(e);
+      if (h == null) return;
+      // 绝对方向事件到达后，忽略相对事件，避免两套源互相打架造成指针乱跳
+      if (e.type === "deviceorientationabsolute") this._cmpAbsSeen = true;
+      else if (this._cmpAbsSeen) return;
+      this._cmpHeading = this._smoothHeading(h);
+      this._renderCompass();
     };
     window.addEventListener("deviceorientationabsolute", this._onOrientation, true);
     window.addEventListener("deviceorientation", this._onOrientation, true);
@@ -2785,6 +2806,7 @@ class HaCnMapCard extends HTMLElement {
       window.removeEventListener("deviceorientation", this._onOrientation, true);
     }
     this._onOrientation = null;
+    this._cmpAbsSeen = false;
   }
 
   async _pickCompassMode(mode) {
@@ -2795,6 +2817,7 @@ class HaCnMapCard extends HTMLElement {
     }
     this._cmpMode = mode;
     this._cmpHeading = null;
+    this._cmpAbsSeen = false;
     this._renderCompass();
   }
 

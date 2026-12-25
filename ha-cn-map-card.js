@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.20";
+var CARD_VERSION = "2.1.21";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1671,6 +1671,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     this._keyTipShown = false;
     this._cmpMode = "sensor";
     this._cmpHeading = null;
+    this._cmpAbsSeen = false;
     this._cmpPermTried = false;
     this._cmpPermDenied = false;
     this._onOrientation = null;
@@ -4288,16 +4289,30 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       return false;
     }
   }
+  /* 从朝向事件取绝对方位角（0=正北顺时针）；相对参考系的 alpha 随姿态漂移，不采用 */
+  _headingFromOrientation(e) {
+    if (typeof e.webkitCompassHeading === "number") return e.webkitCompassHeading;
+    if (typeof e.alpha !== "number") return null;
+    if (e.absolute === true || e.type === "deviceorientationabsolute") return (360 - e.alpha) % 360;
+    return null;
+  }
+  /* 环形平滑：绕开 0/360 接缝；大跳变（丢包/翻转）直接采用，不拖尾 */
+  _smoothHeading(h) {
+    const prev = this._cmpHeading;
+    if (prev == null || !Number.isFinite(prev)) return h;
+    const delta = (h - prev + 540) % 360 - 180;
+    if (Math.abs(delta) > 45) return h;
+    return (prev + delta * 0.4 + 360) % 360;
+  }
   _attachOrientation() {
     if (this._onOrientation || typeof window === "undefined" || !window.addEventListener) return;
     this._onOrientation = (e) => {
-      let h = null;
-      if (typeof e.webkitCompassHeading === "number") h = e.webkitCompassHeading;
-      else if (typeof e.alpha === "number") h = (360 - e.alpha) % 360;
-      if (Number.isFinite(h)) {
-        this._cmpHeading = h;
-        this._renderCompass();
-      }
+      const h = this._headingFromOrientation(e);
+      if (h == null) return;
+      if (e.type === "deviceorientationabsolute") this._cmpAbsSeen = true;
+      else if (this._cmpAbsSeen) return;
+      this._cmpHeading = this._smoothHeading(h);
+      this._renderCompass();
     };
     window.addEventListener("deviceorientationabsolute", this._onOrientation, true);
     window.addEventListener("deviceorientation", this._onOrientation, true);
@@ -4308,6 +4323,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
       window.removeEventListener("deviceorientation", this._onOrientation, true);
     }
     this._onOrientation = null;
+    this._cmpAbsSeen = false;
   }
   async _pickCompassMode(mode) {
     if (mode === this._cmpMode) return;
@@ -4317,6 +4333,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     }
     this._cmpMode = mode;
     this._cmpHeading = null;
+    this._cmpAbsSeen = false;
     this._renderCompass();
   }
   /* 关掉表单但仍在取点模式：可以换个位置重点 */
@@ -6311,4 +6328,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.20 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.21 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
