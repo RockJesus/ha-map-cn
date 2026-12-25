@@ -65,6 +65,10 @@ class HaCnMapCard extends HTMLElement {
     this._geoLastQ = "";      // 上次自动查询过的地址，避免同一串重复打接口
     this._regeoCache = new Map();  // 逆地理编码结果缓存：key=lat,lng(3 位) → {addr,poi,t}
     this._keyTipShown = false;     // 「没填 Key」气泡只弹一次
+    // 找车罗盘：模式（sensor=跟随手机朝向 / north=北向朝上）、最近一次设备朝向角、朝向监听回调
+    this._cmpMode = "sensor";
+    this._cmpHeading = null;
+    this._onOrientation = null;
     // Esc 退出全屏（事件从 shadow 里冒泡上来，composed 事件才有）
     this.addEventListener("keydown", this._onKeyBleed = (e) => {
       if (e.key === "Escape" && this.classList.contains("cmc-bleed")) {
@@ -168,6 +172,7 @@ class HaCnMapCard extends HTMLElement {
       entities: [],
       conditions: [],            // 条件显示：每条都满足才渲染，否则整卡隐藏（官方条件卡片语义）
       geo_location_sources: [],
+      self_entity: "",           // 罗盘定位「我」的实体；留空自动取第一个有坐标的人/设备，兜底家
       title: "",
       theme_mode: "auto",        // auto（跟随 HA 主题）| light | dark
       show_scale: true,          // 比例尺（官方字段 scale_ruler，显式 false 才关）
@@ -1095,6 +1100,22 @@ class HaCnMapCard extends HTMLElement {
           color:var(--primary-color, #03a9f4); font-size:13px; padding:8px 0 4px; text-align:left;
         }
 
+        /* ================= 找车 / 找人罗盘 ================= */
+        .cmc-compass { flex:none; display:flex; flex-direction:column; align-items:center; gap:10px; padding:10px 14px 12px; border-top:1px solid var(--cmc-divider); }
+        .cmc-cmp-top { display:flex; align-items:center; gap:10px; min-height:28px; }
+        .cmc-cmp-dist { font-size:26px; font-weight:700; color:var(--cmc-text); font-variant-numeric:tabular-nums; }
+        .cmc-cmp-badge { font-size:12px; color:var(--cmc-sub); border:1px solid var(--cmc-divider); border-radius:999px; padding:3px 10px; }
+        .cmc-cmp-dial { position:relative; width:176px; height:176px; }
+        .cmc-cmp-ring { position:absolute; inset:0; border:1.5px dashed var(--cmc-divider); border-radius:50%; transition:transform .18s linear; }
+        .cmc-cmp-n { position:absolute; top:6px; left:50%; transform:translateX(-50%); font-size:12px; font-weight:700; color:var(--cmc-sub); }
+        .cmc-cmp-tgt { position:absolute; left:50%; top:50%; width:34px; height:34px; margin:-17px 0 0 -17px; display:flex; align-items:center; justify-content:center; background:var(--cmc-surface); border:1px solid var(--cmc-divider); border-radius:50%; color:var(--primary-color,#03a9f4); }
+        .cmc-cmp-tgt svg { width:18px; height:18px; fill:currentColor; }
+        .cmc-cmp-arrow { position:absolute; inset:18px; width:calc(100% - 36px); height:calc(100% - 36px); fill:var(--primary-color,#03a9f4); transition:transform .18s linear; filter:drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
+        .cmc-cmp-modes { display:flex; gap:8px; }
+        .cmc-cmp-mode { border:1px solid var(--cmc-divider); background:var(--cmc-surface); color:var(--cmc-sub); border-radius:999px; padding:6px 14px; font-size:12.5px; cursor:pointer; font-family:inherit; }
+        .cmc-cmp-mode.is-on { border-color:var(--primary-color,#03a9f4); color:var(--primary-color,#03a9f4); }
+        .cmc-cmp-note { font-size:11.5px; color:var(--cmc-sub); text-align:center; line-height:1.5; min-height:16px; }
+
         /* ================= 设置面板（复用同一容器） ================= */
         .cmc-set-b { flex:1; min-height:0; overflow-y:auto; padding:4px 14px 14px; display:flex; flex-direction:column; gap:12px; }
         .cmc-set-b label { display:flex; flex-direction:column; gap:5px; font-size:12px; color:var(--cmc-sub); }
@@ -1391,6 +1412,24 @@ class HaCnMapCard extends HTMLElement {
               </div>
             </div>
             <div class="cmc-det-occ" data-det-occ-list hidden></div>
+            <div class="cmc-compass" data-compass hidden>
+              <div class="cmc-cmp-top">
+                <span class="cmc-cmp-dist" data-cmp-dist></span>
+                <span class="cmc-cmp-badge" data-cmp-badge hidden></span>
+              </div>
+              <div class="cmc-cmp-dial">
+                <div class="cmc-cmp-ring" data-cmp-ring>
+                  <span class="cmc-cmp-n">N</span>
+                  <span class="cmc-cmp-tgt" data-cmp-tgt><svg viewBox="0 0 24 24"><path d="${ICONS.nav}"/></svg></span>
+                </div>
+                <svg class="cmc-cmp-arrow" data-cmp-arrow viewBox="0 0 100 100"><path d="M50 16 L67 68 L50 57 L33 68 Z"/></svg>
+              </div>
+              <div class="cmc-cmp-modes">
+                <button type="button" class="cmc-cmp-mode" data-cmp-mode="sensor">指南针</button>
+                <button type="button" class="cmc-cmp-mode" data-cmp-mode="north">北向朝上</button>
+              </div>
+              <div class="cmc-cmp-note" data-cmp-note></div>
+            </div>
             <div class="cmc-act">
               <div class="cmc-act-h">
                 <svg viewBox="0 0 24 24"><path d="${ICONS.history}"/></svg>
@@ -1684,6 +1723,13 @@ class HaCnMapCard extends HTMLElement {
       e.stopPropagation();
       showView("list");
       this._renderList();
+    });
+    // 罗盘模式切换：手机朝向跟随 / 北向朝上
+    panel.querySelectorAll("[data-cmp-mode]").forEach((b) => {
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._pickCompassMode(b.dataset.cmpMode);
+      });
     });
     // 编辑地点：标题栏铅笔 → 内联表单 → zone/update
     panel.querySelector("[data-det-edit]")?.addEventListener("click", (e) => {
@@ -2591,6 +2637,127 @@ class HaCnMapCard extends HTMLElement {
     return m < 15 ? "就在家附近" : `距家 ${dist} · ${dir}`;
   }
 
+  /* ---- 找车 / 找人罗盘 ---- */
+  /* 实体状态里的有效 WGS84 坐标；缺坐标返回 null */
+  _coordOf(st) {
+    const a = st?.attributes || {};
+    const la = Number(a.latitude), ln = Number(a.longitude);
+    return Number.isFinite(la) && Number.isFinite(ln) ? { lat: la, lng: ln } : null;
+  }
+
+  /* 罗盘原点（"我"）：配置 self_entity → 第一个有坐标的人 → 设备/地理定位 → 家；排除目标自身 */
+  _selfPointRef(excludeId) {
+    const states = this._hass?.states || {};
+    const pick = (id) => {
+      const st = states[id];
+      if (!st || id === excludeId) return null;
+      const p = this._coordOf(st);
+      return p ? { ...p, entityId: id } : null;
+    };
+    if (this._config?.self_entity) {
+      const p = pick(this._config.self_entity);
+      if (p) return p;
+    }
+    const refs = Object.values(states).filter((s) => s && s.entity_id && s.entity_id !== excludeId &&
+      /^(person|device_tracker|geo_location)\./.test(s.entity_id));
+    for (const st of refs) {
+      const p = this._coordOf(st);
+      if (p) return { ...p, entityId: st.entity_id };
+    }
+    const home = this._homeWgs84();
+    return home ? { ...home, entityId: "zone.home" } : null;
+  }
+
+  /* 从 a 到 b 的方位角（度，0=正北，顺时针） */
+  _bearingDeg(a, b) {
+    const rad = Math.PI / 180;
+    const dLng = (b.lng - a.lng) * rad;
+    const y = Math.sin(dLng) * Math.cos(b.lat * rad);
+    const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) -
+      Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(dLng);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+
+  _fmtCompassDist(m) {
+    return m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m / 10) * 10} m`;
+  }
+
+  _renderCompass() {
+    const box = this.shadowRoot?.querySelector("[data-compass]");
+    if (!box) return;
+    const st = this._hass?.states?.[this._detailEntity];
+    const target = this._coordOf(st);
+    const isZone = this._detailEntity.startsWith("zone.");
+    if (!target || isZone || OFFLINE_STATES.has(String(st?.state || "").toLowerCase())) {
+      box.hidden = true;
+      this._detachOrientation();
+      return;
+    }
+    const self = this._selfPointRef(this._detailEntity);
+    if (!self) { box.hidden = true; this._detachOrientation(); return; }
+    box.hidden = false;
+    const m = this._haversine(self, target);
+    const theta = this._bearingDeg(self, target);
+    // 朝向角：sensor 模式用设备朝向；拿不到朝向时退回北向朝上
+    const useSensor = this._cmpMode === "sensor";
+    let heading = useSensor ? this._cmpHeading : null;
+    if (useSensor && !Number.isFinite(heading)) heading = null;
+    const rel = heading == null ? theta : (theta - heading + 360) % 360;
+    const ringRot = heading == null ? 0 : -heading;
+    this.shadowRoot.querySelector("[data-cmp-dist]").textContent = this._fmtCompassDist(m);
+    const badge = this.shadowRoot.querySelector("[data-cmp-badge]");
+    const zone = this._zoneForState(st, this._listEntries().zones);
+    if (zone) { badge.hidden = false; badge.textContent = `在 ${zone.attributes?.friendly_name || "区域"}`; }
+    else { badge.hidden = true; badge.textContent = ""; }
+    const ring = this.shadowRoot.querySelector("[data-cmp-ring]");
+    const tgt = this.shadowRoot.querySelector("[data-cmp-tgt]");
+    const arrow = this.shadowRoot.querySelector("[data-cmp-arrow]");
+    if (ring) ring.style.transform = `rotate(${ringRot}deg)`;
+    if (tgt) tgt.style.transform = `rotate(${theta}deg) translateY(-70px) rotate(${-theta}deg)`;
+    if (arrow) arrow.style.transform = `rotate(${rel}deg)`;
+    this.shadowRoot.querySelectorAll("[data-cmp-mode]").forEach((b) => {
+      b.classList.toggle("is-on", b.dataset.cmpMode === this._cmpMode);
+    });
+    const note = this.shadowRoot.querySelector("[data-cmp-note]");
+    if (useSensor && heading == null) note.textContent = "未取到手机朝向，已按北向朝上显示";
+    else note.textContent = heading == null ? "连线是直线距离；北向朝上，箭头指向目标" : "箭头跟随手机朝向转动，指向目标";
+    if (useSensor) this._attachOrientation(); else this._detachOrientation();
+  }
+
+  _attachOrientation() {
+    if (this._onOrientation || typeof window === "undefined" || !window.addEventListener) return;
+    this._onOrientation = (e) => {
+      let h = null;
+      if (typeof e.webkitCompassHeading === "number") h = e.webkitCompassHeading;
+      else if (typeof e.alpha === "number") h = (360 - e.alpha) % 360;
+      if (Number.isFinite(h)) { this._cmpHeading = h; this._renderCompass(); }
+    };
+    window.addEventListener("deviceorientationabsolute", this._onOrientation, true);
+    window.addEventListener("deviceorientation", this._onOrientation, true);
+  }
+
+  _detachOrientation() {
+    if (this._onOrientation && typeof window !== "undefined" && window.removeEventListener) {
+      window.removeEventListener("deviceorientationabsolute", this._onOrientation, true);
+      window.removeEventListener("deviceorientation", this._onOrientation, true);
+    }
+    this._onOrientation = null;
+  }
+
+  async _pickCompassMode(mode) {
+    if (mode === this._cmpMode) return;
+    if (mode === "sensor" && typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function") {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== "granted") { this._cmpMode = "north"; this._renderCompass(); return; }
+      } catch { this._cmpMode = "north"; this._renderCompass(); return; }
+    }
+    this._cmpMode = mode;
+    this._cmpHeading = null;
+    this._renderCompass();
+  }
+
   /* 关掉表单但仍在取点模式：可以换个位置重点 */
   _closePlaceDialog() {
     const dlg = this.shadowRoot.querySelector("[data-place]");
@@ -3003,6 +3170,7 @@ class HaCnMapCard extends HTMLElement {
     if (this._ro) { this._ro.disconnect(); this._ro = null; }
     if (this._mq && this._onMq) { this._mq.removeEventListener?.("change", this._onMq); this._mq = null; this._onMq = null; }
     if (this._editObserver) { this._editObserver.disconnect(); this._editObserver = null; }
+    this._detachOrientation();
   }
 
   connectedCallback() {
@@ -3271,6 +3439,7 @@ class HaCnMapCard extends HTMLElement {
     this._setPanelOpen?.(true);
     this._panelUserClosed = false;
     this._renderDetailHeader();
+    this._renderCompass();
     // 同一实体只拉一次历史；切到别的实体重新拉
     if (changed || !this._actEntries) this._loadActivity(entityId);
   }
@@ -3287,6 +3456,7 @@ class HaCnMapCard extends HTMLElement {
         const b = this.shadowRoot.querySelector(sel);
         if (b) b.hidden = true;
       });
+      this._detachOrientation();
       return;
     }
     const nameEl = this.shadowRoot.querySelector("[data-det-name]");
@@ -3337,6 +3507,7 @@ class HaCnMapCard extends HTMLElement {
     if (ebar && ebar.dataset.for !== this._detailEntity) { ebar.hidden = true; ebar.dataset.for = this._detailEntity; }
     const bar = this.shadowRoot.querySelector("[data-det-delbar]");
     if (bar && bar.dataset.for !== this._detailEntity) { bar.hidden = true; bar.dataset.for = this._detailEntity; }
+    this._renderCompass();
   }
 
   /* 打开编辑条并回填当前值 */
@@ -3801,7 +3972,7 @@ class HaCnMapCard extends HTMLElement {
       this._engine.setSelected(this._detailEntity);
     }
     // 列表里的状态文字（"离家 · 4 分钟前"）需要跟着 hass 刷新
-    if (this._panelView === "detail") this._renderDetailHeader();
+    if (this._panelView === "detail") { this._renderDetailHeader(); this._renderCompass(); }
     else if (this._panelView !== "settings") this._renderList();
     // 新用户引导条：未设置有效家坐标时提示手动定位到家里
     this._syncOnboard();
@@ -4003,6 +4174,7 @@ class HaCnMapCard extends HTMLElement {
   }
 
   _renderList() {
+    this._detachOrientation();
     const listEl = this.shadowRoot.querySelector("[data-list]");
     const tabsEl = this.shadowRoot.querySelector(".cmc-tabs");
     if (!listEl) return;

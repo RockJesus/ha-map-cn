@@ -16,6 +16,7 @@ const states = {
   "zone.home": { entity_id: "zone.home", state: "0", attributes: { friendly_name: "我的家", latitude: 39.9042, longitude: 116.4074, radius: 100, icon: "mdi:home" } },
   "automation.a": { entity_id: "automation.a", state: "on", attributes: { friendly_name: "回家开灯" } },
   "person.a": { entity_id: "person.a", state: "home", attributes: { friendly_name: "小明", latitude: 39.95, longitude: 116.45 } },
+  "device_tracker.car": { entity_id: "device_tracker.car", state: "not_home", attributes: { friendly_name: "车", latitude: 39.91, longitude: 116.41 } },
 };
 const rec = [];
 const hass = {
@@ -109,6 +110,33 @@ try {
   ok(!zoneErr, "分组概览·残缺区域不崩溃", zoneErr || "");
   ok(Array.isArray(grp2?.zones), "区域组返回数组", JSON.stringify(grp2?.zones?.map((z) => z.entity_id)));
   delete states["zone.x"];
+
+  // v2.1.14 回归：找车罗盘方位角 / 原点解析 / 显隐 / 模式切换
+  const bN = el._bearingDeg({ lat: 0, lng: 0 }, { lat: 1, lng: 0 });
+  const bE = el._bearingDeg({ lat: 0, lng: 0 }, { lat: 0, lng: 1 });
+  ok(Math.abs(bN - 0) < 1e-6, "正北方位角≈0", bN.toFixed(2));
+  ok(Math.abs(bE - 90) < 1e-6, "正东方位角≈90", bE.toFixed(2));
+  const selfRef = el._selfPointRef("device_tracker.car");
+  ok(selfRef && selfRef.entityId === "person.a", "罗盘原点自动取人且排除目标", selfRef && selfRef.entityId);
+  let cmpErr = null;
+  try { el._showDetail("device_tracker.car"); } catch (e) { cmpErr = String(e && (e.stack || e.message || e)); }
+  ok(!cmpErr, "打开设备详情渲染罗盘不崩溃", cmpErr || "");
+  ok($("[data-compass]").hidden === false, "设备详情显示罗盘", "");
+  ok(/m|km/.test($("[data-cmp-dist]").textContent), "罗盘显示直线距离", $("[data-cmp-dist]").textContent);
+  ok(!!$("[data-cmp-arrow]").style.transform, "罗盘箭头已设朝向", $("[data-cmp-arrow]").style.transform);
+  await el._pickCompassMode("north");
+  ok(el._cmpMode === "north", "切到北向朝上模式", el._cmpMode);
+  ok($('[data-cmp-mode="north"]').classList.contains("is-on"), "北向按钮高亮", "");
+  await el._pickCompassMode("sensor");
+  ok(el._cmpMode === "sensor", "切回指南针模式", el._cmpMode);
+  el._showDetail("zone.home");
+  ok($("[data-compass]").hidden === true, "区域详情隐藏罗盘", "");
+  states["device_tracker.dead"] = { entity_id: "device_tracker.dead", state: "not_home" };
+  el._showDetail("device_tracker.dead");
+  ok($("[data-compass]").hidden === true, "无坐标实体隐藏罗盘", "");
+  delete states["device_tracker.dead"];
+  el._detailEntity = "";
+  el._renderList();
 
   // --- 进入取点模式 ---
   $("[data-add-place]").click();
