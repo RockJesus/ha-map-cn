@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.18";
+var CARD_VERSION = "2.1.19";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -1671,6 +1671,7 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     this._keyTipShown = false;
     this._cmpMode = "sensor";
     this._cmpHeading = null;
+    this._cmpPermTried = false;
     this._onOrientation = null;
     this.addEventListener("keydown", this._onKeyBleed = (e) => {
       if (e.key === "Escape" && this.classList.contains("cmc-bleed")) {
@@ -4257,8 +4258,30 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     const note = this.shadowRoot.querySelector("[data-cmp-note]");
     if (useSensor && heading == null) note.textContent = "未取到手机朝向，已按北向朝上显示";
     else note.textContent = heading == null ? "连线是直线距离；北向朝上，箭头指向目标" : "箭头跟随手机朝向转动，指向目标";
-    if (useSensor) this._attachOrientation();
-    else this._detachOrientation();
+    if (useSensor) {
+      this._attachOrientation();
+      this._ensureOrientationPermission();
+    } else this._detachOrientation();
+  }
+  /* iOS 等需要显式授权朝向传感器的环境：进入传感器模式时自动发起一次权限请求；
+     已询问过或浏览器无需请求（Android/桌面）则直接返回。拒绝/异常退回北向朝上。 */
+  async _ensureOrientationPermission() {
+    if (this._cmpPermTried) return true;
+    if (typeof DeviceOrientationEvent === "undefined" || typeof DeviceOrientationEvent.requestPermission !== "function") return true;
+    this._cmpPermTried = true;
+    try {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res !== "granted") {
+        this._cmpMode = "north";
+        this._renderCompass();
+        return false;
+      }
+      return true;
+    } catch {
+      this._cmpMode = "north";
+      this._renderCompass();
+      return false;
+    }
   }
   _attachOrientation() {
     if (this._onOrientation || typeof window === "undefined" || !window.addEventListener) return;
@@ -4283,19 +4306,9 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
   }
   async _pickCompassMode(mode) {
     if (mode === this._cmpMode) return;
-    if (mode === "sensor" && typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
-      try {
-        const res = await DeviceOrientationEvent.requestPermission();
-        if (res !== "granted") {
-          this._cmpMode = "north";
-          this._renderCompass();
-          return;
-        }
-      } catch {
-        this._cmpMode = "north";
-        this._renderCompass();
-        return;
-      }
+    if (mode === "sensor") {
+      const ok = await this._ensureOrientationPermission();
+      if (!ok) return;
     }
     this._cmpMode = mode;
     this._cmpHeading = null;
@@ -6274,4 +6287,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.18 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.19 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

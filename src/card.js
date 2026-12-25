@@ -68,6 +68,7 @@ class HaCnMapCard extends HTMLElement {
     // 找车罗盘：模式（sensor=跟随手机朝向 / north=北向朝上）、最近一次设备朝向角、朝向监听回调
     this._cmpMode = "sensor";
     this._cmpHeading = null;
+    this._cmpPermTried = false;
     this._onOrientation = null;
     // Esc 退出全屏（事件从 shadow 里冒泡上来，composed 事件才有）
     this.addEventListener("keydown", this._onKeyBleed = (e) => {
@@ -2739,7 +2740,24 @@ class HaCnMapCard extends HTMLElement {
     const note = this.shadowRoot.querySelector("[data-cmp-note]");
     if (useSensor && heading == null) note.textContent = "未取到手机朝向，已按北向朝上显示";
     else note.textContent = heading == null ? "连线是直线距离；北向朝上，箭头指向目标" : "箭头跟随手机朝向转动，指向目标";
-    if (useSensor) this._attachOrientation(); else this._detachOrientation();
+    if (useSensor) { this._attachOrientation(); this._ensureOrientationPermission(); }
+    else this._detachOrientation();
+  }
+
+  /* iOS 等需要显式授权朝向传感器的环境：进入传感器模式时自动发起一次权限请求；
+     已询问过或浏览器无需请求（Android/桌面）则直接返回。拒绝/异常退回北向朝上。 */
+  async _ensureOrientationPermission() {
+    if (this._cmpPermTried) return true;
+    if (typeof DeviceOrientationEvent === "undefined" ||
+      typeof DeviceOrientationEvent.requestPermission !== "function") return true;
+    this._cmpPermTried = true;
+    try {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res !== "granted") { this._cmpMode = "north"; this._renderCompass(); return false; }
+      return true;
+    } catch {
+      this._cmpMode = "north"; this._renderCompass(); return false;
+    }
   }
 
   _attachOrientation() {
@@ -2764,12 +2782,9 @@ class HaCnMapCard extends HTMLElement {
 
   async _pickCompassMode(mode) {
     if (mode === this._cmpMode) return;
-    if (mode === "sensor" && typeof DeviceOrientationEvent !== "undefined" &&
-      typeof DeviceOrientationEvent.requestPermission === "function") {
-      try {
-        const res = await DeviceOrientationEvent.requestPermission();
-        if (res !== "granted") { this._cmpMode = "north"; this._renderCompass(); return; }
-      } catch { this._cmpMode = "north"; this._renderCompass(); return; }
+    if (mode === "sensor") {
+      const ok = await this._ensureOrientationPermission();
+      if (!ok) return; // 授权被拒或异常，已退回北向
     }
     this._cmpMode = mode;
     this._cmpHeading = null;
