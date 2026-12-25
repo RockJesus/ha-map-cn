@@ -43,7 +43,7 @@ var GCJ = /* @__PURE__ */ (() => {
   };
 })();
 var LS_PREFIX = "ha-cn-map-card:";
-var CARD_VERSION = "2.1.15";
+var CARD_VERSION = "2.1.16";
 var ZONE_DEFAULT_ON_VERSION = "2.0.2";
 var OFFLINE_STATES = /* @__PURE__ */ new Set(["unavailable", "unknown"]);
 var RUNTIME_KEYS = [
@@ -5632,10 +5632,17 @@ var HaCnMapCard = class _HaCnMapCard extends HTMLElement {
     return palette[h % palette.length];
   }
   _zoneForState(st, zones) {
-    if (!st || st.state === "not_home" || st.state === "unknown" || st.state === "unavailable") return null;
+    if (!st) return null;
+    const state = String(st.state || "").toLowerCase();
+    if (state === "not_home" || state === "unknown" || state === "unavailable") return null;
     const inZone = zones.find((z) => z.attributes?.persons?.includes(st.entity_id));
     if (inZone) return inZone;
-    return zones.find((z) => (z.attributes?.friendly_name || "").toLowerCase() === String(st.state).toLowerCase()) || null;
+    const byId = zones.find((z) => z.entity_id === `zone.${state}`);
+    if (byId) return byId;
+    const byName = zones.find((z) => (z.attributes?.friendly_name || "").toLowerCase() === state);
+    if (byName) return byName;
+    if (state === "home") return zones.find((z) => z.entity_id === "zone.home") || null;
+    return null;
   }
   _relTime(iso) {
     const t = typeof iso === "string" ? Date.parse(iso) : Number(iso);
@@ -6239,4 +6246,4 @@ if (!window.customCards.some((entry) => entry && entry.type === "ha-cn-map-card"
     documentationURL: "https://github.com/RockJesus/ha-map-cn#readme"
   });
 }
-console.info("%c ha-cn-map-card v2.1.15 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");
+console.info("%c ha-cn-map-card v2.1.16 ", "background:#e53935;color:#fff;padding:2px 4px;border-radius:3px 0 0 3px", "background:#424242;color:#fff;padding:2px 4px;border-radius:0 3px 3px 0");

@@ -4124,10 +4124,18 @@ class HaCnMapCard extends HTMLElement {
   }
 
   _zoneForState(st, zones) {
-    if (!st || st.state === "not_home" || st.state === "unknown" || st.state === "unavailable") return null;
+    if (!st) return null;
+    const state = String(st.state || "").toLowerCase();
+    if (state === "not_home" || state === "unknown" || state === "unavailable") return null;
     const inZone = zones.find((z) => z.attributes?.persons?.includes(st.entity_id));
     if (inZone) return inZone;
-    return zones.find((z) => (z.attributes?.friendly_name || "").toLowerCase() === String(st.state).toLowerCase()) || null;
+    // state 就是 zone 的 object_id（persons 属性缺失时的常见口径）
+    const byId = zones.find((z) => z.entity_id === `zone.${state}`);
+    if (byId) return byId;
+    const byName = zones.find((z) => (z.attributes?.friendly_name || "").toLowerCase() === state);
+    if (byName) return byName;
+    if (state === "home") return zones.find((z) => z.entity_id === "zone.home") || null;
+    return null;
   }
 
   _relTime(iso) {

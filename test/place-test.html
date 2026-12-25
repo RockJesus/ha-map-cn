@@ -111,6 +111,16 @@ try {
   ok(Array.isArray(grp2?.zones), "区域组返回数组", JSON.stringify(grp2?.zones?.map((z) => z.entity_id)));
   delete states["zone.x"];
 
+  // v2.1.16 回归：persons 属性缺失时按 state=object_id 匹配区域
+  states["zone.company"] = { entity_id: "zone.company", state: "0", attributes: { friendly_name: "公司", latitude: 39.91, longitude: 116.42, radius: 200 } };
+  const zones16 = el._listEntries().zones;
+  const zById = el._zoneForState({ entity_id: "device_tracker.car2", state: "company", attributes: {} }, zones16);
+  ok(zById && zById.entity_id === "zone.company", "state=object_id 命中区域（无 persons 属性）", zById && zById.entity_id);
+  const zHome = el._zoneForState({ entity_id: "person.a2", state: "home", attributes: {} }, zones16);
+  ok(zHome && zHome.entity_id === "zone.home", "state=home 兜底到家", zHome && zHome.entity_id);
+  ok(el._zoneForState({ entity_id: "person.b2", state: "not_home", attributes: {} }, zones16) === null, "not_home 不命中区域");
+  delete states["zone.company"];
+
   // v2.1.14 回归：找车罗盘方位角 / 原点解析 / 显隐 / 模式切换
   const bN = el._bearingDeg({ lat: 0, lng: 0 }, { lat: 1, lng: 0 });
   const bE = el._bearingDeg({ lat: 0, lng: 0 }, { lat: 0, lng: 1 });
